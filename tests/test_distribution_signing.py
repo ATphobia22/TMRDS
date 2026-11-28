@@ -205,7 +205,7 @@ def test_manifest_json_rejects_duplicate_keys(tmp_path: Path):
     _create(root)
     path = root / "DISTRIBUTION-MANIFEST.json"
     raw = path.read_text(encoding="utf-8")
-    raw = raw.replace('"research_only": true,', '"research_only": true, "research_only": false,', 1)
+    raw = raw.replace('"research_only": true', '"research_only": true, "research_only": false', 1)
     path.write_text(raw, encoding="utf-8")
     with pytest.raises(DistributionError, match="duplicate"):
         verify_manifest(root)
