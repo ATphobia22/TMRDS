@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 from pathlib import Path, PurePosixPath
 import shutil
 import stat
@@ -93,6 +94,15 @@ def _regular_files(source: Path) -> list[Path]:
     return sorted(found, key=lambda item: item.relative_to(source).as_posix())
 
 
+def validate_target(target: str) -> None:
+    """Prevent a wheelhouse from being labeled for a different build host."""
+    machine = platform.machine().casefold()
+    is_x64 = machine in {"x86_64", "amd64"}
+    expected_platform = {"win-x64": "win32", "linux-x64": "linux"}.get(target)
+    if expected_platform is None or sys.platform != expected_platform or not is_x64:
+        raise ValueError("Distribution target does not match the current x86_64 build host")
+
+
 def assemble_distribution(repo_root: Path, output_dir: Path) -> dict[str, object]:
     """Copy the fixed offline workstation allowlist to a fresh output directory."""
     root = repo_root.resolve(strict=True)
@@ -156,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--target", choices=("win-x64", "linux-x64"), required=True)
     args = parser.parse_args(argv)
     try:
+        validate_target(args.target)
         result = assemble_distribution(args.repo_root, args.output)
         result["target"] = args.target
         print(json.dumps(result, sort_keys=True, indent=2))
