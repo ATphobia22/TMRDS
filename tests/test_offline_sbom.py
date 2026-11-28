@@ -226,7 +226,7 @@ def test_rejects_sbom_output_outside_package_root(tmp_path, monkeypatch):
     package_root, wheelhouse = _package(
         tmp_path, monkeypatch,
         (("sample_pkg-1.2.3-py3-none-any.whl",
-          "Metadata-Version: 2.3\\nName: sample-pkg\\nVersion: 1.2.3\\n\\n", ()),),
+          "Metadata-Version: 2.3\nName: sample-pkg\nVersion: 1.2.3\n\n", ()),),
     )
 
     with pytest.raises(sbom.SBOMError, match="direct child"):
