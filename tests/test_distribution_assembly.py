@@ -96,3 +96,12 @@ def test_assembler_rejects_symlinked_output_path(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="Symlinked package output"):
         assemble_distribution(repo, Path("offline-release"))
+
+
+def test_assembler_rejects_output_outside_repository_root(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _fixture_repo(repo)
+
+    with pytest.raises(ValueError, match="child of repository root"):
+        assemble_distribution(repo, tmp_path / "outside-release")
