@@ -222,3 +222,23 @@ Configure main branch ruleset in GitHub settings. The current connector cannot r
 3. After PR #87's security scope change is merged through the protected process, add a governed, read-only QRCE interface for the local VQE benchmark; keep it distinct from biomedical claims and leave physical hardware disabled by default.
 4. Complete explicit OMOP mapping/round-trip tests and synthetic FHIR version/profile conformance; preserve the successful synthetic DICOMweb evidence as a separate validation result.
 5. Validate Linux/macOS clean-host distribution, SBOM/provenance, signing and signature verification. Do not call the Windows wheelhouse a standalone installer or public release.
+
+
+## Latest engineering run — 2026-11-28 20:37 UTC
+
+- Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`. Latest main-branch checks were successful; repository branch metadata still reports `protected=false`. The rulesets endpoint returned an empty list; direct branch-protection read returned HTTP 403 to the connected integration. Issue #28 remains an owner/admin action.
+- Current open PRs and exact heads were re-inspected. PR #86 tracker: `3dced63aae201314398673cd2c9a69a11dd77149` (13/13 checks successful); PR #87 auth scopes: `775a34ba03659500fb2f9b14bfadf104fa5fb5e1` (13/13 successful); PR #88 local VQE: `8cc953b559a669d6a914ad85d443ac7ff504656c` (13/13 successful); PR #89 hash-chain evidence ledger: `18d47e1422e19ec64a713aa2e4b4b8e1c6073113` (13/13 successful); PR #90 FHIR/OMOP: `5b535117af0c22377cf7c0a01e3a033037f2bf1b` (13/13 successful, remains draft); PR #91 distribution signing: `83c3068ca356d16d73928779122bffb8bb49a8ba` (12/13 checks completed successfully; OHIF research build still in progress at snapshot).
+- All six PRs remain open. Review endpoints returned zero submitted reviews for each. No merge was attempted.
+- PR #91 added strict Ed25519 distribution metadata validation. Test-first commit `dac0c082e84e6bfd1068da3db099dfbca69c6ccd`; implementation `8f97518168830f04b4ac6cd48c47a8baf305e325`; duplicate-key fixture correction `83c3068ca356d16d73928779122bffb8bb49a8ba`. The validator now rejects duplicate JSON object keys, unknown/missing top-level/package/claims/file/signature fields, and any attempt to elevate clinical validation, efficacy, or quantum-advantage claims. It rejects claim escalation before signing.
+- The first implementation-head security run found one defective test fixture: the duplicate-key replacement did not match the last key in sorted JSON. The fixture was corrected, and the latest exact-head hosted non-integration suite passed: **601 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning** (run `46187230468`). TMRDS CI `46187230442`, Security/Interoperability `46187230468`, Supply Chain `46187230467`, CodeQL `46187230434`, and Offline Workstation `46187230440` all passed. Focused IBM adapter/job-ledger tests: **23 passed, 19 subtests passed**. Docker build and API liveness also passed.
+- Windows Python 3.11 x64 package artifact on PR #91: `tmrds-offline-python311-win-x64-research-preview`, artifact ID `15279214997`, 54,473,679 bytes, expires 2026-12-05. The package inventory manifest was generated and verified. Artifact remains unsigned; no publisher key or public release was created.
+- Synthetic Imaging Tools run `46187230478` had synthetic DICOMweb tests, MONAI metrics and public-document tests successful; OHIF `yarn install` was still running, with build and research-mode verification pending. Do not count the full imaging workflow as passed until this exact head completes.
+- No local runner result is claimed. No PHI, external AI/quantum submission, paid hardware, live EHR write, credential mutation, or public release publication occurred.
+
+## Next bounded actions
+
+1. Recheck OHIF build and all PR #91 checks at exact head `83c3068ca356d16d73928779122bffb8bb49a8ba`; repair any real failure with a regression test.
+2. Obtain independent reviews for PRs #86–#91. No review is recorded for any current PR.
+3. Have a repository administrator configure and demonstrate main ruleset enforcement under issue #28. Do not bypass protections or merge while `main.protected=false`.
+4. After owner-controlled protection and independent approvals, integrate the least-privilege auth PR (#87) before dependent protected workflow changes; then review the ledger (#89), interoperability (#90), isolated VQE research (#88), distribution (#91), and tracker (#86) in dependency order. Re-run checks on each exact merge candidate.
+5. Continue Linux/macOS distribution and clean-host verification only after the Windows package contract is stable. The current Windows wheelhouse is not a standalone executable and is not signed.
