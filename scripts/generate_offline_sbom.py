@@ -256,7 +256,11 @@ def generate_sbom(
             ],
         }
         if license_value is not None:
-            component["licenses"] = [{"license": {"name": license_value}}]
+            component["licenses"] = (
+                [{"expression": license_value}]
+                if license_source == "License-Expression"
+                else [{"license": {"name": license_value}}]
+            )
             component["properties"].append({
                 "name": "tmrds:license-metadata-source",
                 "value": license_source or "unknown",
