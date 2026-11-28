@@ -79,3 +79,12 @@ Before using real patient cases for care: define clinical intended use, secure a
 - https://pypdf.readthedocs.io/
 - https://kiwix.org/
 - https://weasis.org/
+
+
+## Offline package SBOM
+
+Each Windows/Linux packaging job generates `SBOM.cdx.json` after wheelhouse checksum verification and package assembly, but before the full distribution manifest is created. The generator reads each verified wheel's `.dist-info/METADATA`, records the package name/version, package URL, and SHA-256 of the exact wheel bytes, then emits deterministic CycloneDX 1.6 JSON. The serial number is derived from the source commit, target and wheelhouse-manifest digest; no wall-clock timestamp is inserted. The SBOM itself is included in `DISTRIBUTION-MANIFEST.json`, so a later operator-managed Ed25519 signature covers the SBOM along with every other package file.
+
+The SBOM is deliberately a **component inventory only**: it does not claim a dependency graph, vulnerability scan, license audit, or license approval. License values are copied as untrusted wheel metadata when present; every component is explicitly marked `tmrds:license-review=not-performed`. The BOM metadata marks `tmrds:dependency-graph=component-inventory-only`, `tmrds:dependency-license-review=not-performed`, and `tmrds:clinical-validation-completed=false`. A separate supply-chain audit and human license review remain required before distribution.
+
+The generator refuses an unverified/tampered wheelhouse, duplicate normalized distributions, ambiguous or missing wheel metadata, unsafe ZIP member paths, symlinks, invalid source commits/targets, and overwriting an existing SBOM. The inventory is deterministic for identical wheelhouse bytes, package metadata and source commit.
