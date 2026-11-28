@@ -167,8 +167,8 @@ def test_rejects_invalid_source_commit_and_target(tmp_path, monkeypatch):
 
 def test_preserves_spdx_license_expression_as_cyclonedx_expression(tmp_path, monkeypatch):
     metadata = (
-        "Metadata-Version: 2.3\\nName: Sample_Pkg\\nVersion: 1.2.3\\n"
-        "License-Expression: Apache-2.0 AND MIT\\n\\n"
+        "Metadata-Version: 2.3\nName: Sample_Pkg\nVersion: 1.2.3\n"
+        "License-Expression: Apache-2.0 AND MIT\n\n"
     )
     package_root, wheelhouse = _package(
         tmp_path, monkeypatch,
@@ -186,7 +186,7 @@ def test_rejects_duplicate_wheelhouse_manifest_keys(tmp_path, monkeypatch):
     package_root, wheelhouse = _package(
         tmp_path, monkeypatch,
         (("sample_pkg-1.2.3-py3-none-any.whl",
-          "Metadata-Version: 2.3\\nName: sample-pkg\\nVersion: 1.2.3\\n\\n", ()),),
+          "Metadata-Version: 2.3\nName: sample-pkg\nVersion: 1.2.3\n\n", ()),),
     )
     manifest_path = wheelhouse / qrce_wheelhouse.MANIFEST
     manifest_text = manifest_path.read_text(encoding="utf-8")
@@ -205,7 +205,7 @@ def test_rejects_symlinked_wheelhouse_path_components(tmp_path, monkeypatch):
     package_root, wheelhouse = _package(
         tmp_path, monkeypatch,
         (("sample_pkg-1.2.3-py3-none-any.whl",
-          "Metadata-Version: 2.3\\nName: sample-pkg\\nVersion: 1.2.3\\n\\n", ()),),
+          "Metadata-Version: 2.3\nName: sample-pkg\nVersion: 1.2.3\n\n", ()),),
     )
     alias = package_root / "wheelhouse-link"
     try:
