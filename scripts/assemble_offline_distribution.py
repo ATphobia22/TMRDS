@@ -105,6 +105,8 @@ def assemble_distribution(repo_root: Path, output_dir: Path) -> dict[str, object
             raise ValueError("Symlinked package output path is not permitted")
         current = current.parent
     output = raw_output.resolve(strict=False)
+    if output == root or not _inside(output, root):
+        raise ValueError("Package output must be a child of repository root")
 
     sources = [(_source_path(root, src), _validate_relative(dst)) for src, dst in FILE_MAP]
     sources.extend((_source_path(root, src), _validate_relative(dst)) for src, dst in DIRECTORY_MAP)
