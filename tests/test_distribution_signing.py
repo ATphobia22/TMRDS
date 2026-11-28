@@ -164,3 +164,61 @@ def test_symlinks_and_path_traversal_are_rejected(tmp_path: Path):
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(DistributionError, match="path"):
         verify_manifest(root)
+
+
+def test_manifest_refuses_clinical_or_quantum_claim_escalation_before_signing(tmp_path: Path):
+    root = _package(tmp_path)
+    _create(root)
+    manifest_path = root / "DISTRIBUTION-MANIFEST.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["claims"]["clinical_efficacy_claimed"] = True
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    private_path, _, _ = _keypair(tmp_path / "keys")
+
+    with pytest.raises(DistributionError, match="claims"):
+        sign_manifest(root, private_path)
+    assert not (root / "DISTRIBUTION-MANIFEST.sig.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda value: value["claims"].update(quantum_advantage_claimed=True), "claims"),
+        (lambda value: value["claims"].update(unreviewed_claim=True), "claims"),
+        (lambda value: value.update(unreviewed_metadata="unexpected"), "manifest"),
+        (lambda value: value["files"][0].update(unreviewed_field="unexpected"), "file record"),
+    ],
+)
+def test_manifest_schema_rejects_claim_and_field_extension(tmp_path: Path, mutate, message: str):
+    root = _package(tmp_path)
+    _create(root)
+    manifest_path = root / "DISTRIBUTION-MANIFEST.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    mutate(manifest)
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(DistributionError, match=message):
+        verify_manifest(root)
+
+
+def test_manifest_json_rejects_duplicate_keys(tmp_path: Path):
+    root = _package(tmp_path)
+    _create(root)
+    path = root / "DISTRIBUTION-MANIFEST.json"
+    raw = path.read_text(encoding="utf-8")
+    raw = raw.replace('"research_only": true,', '"research_only": true, "research_only": false,', 1)
+    path.write_text(raw, encoding="utf-8")
+    with pytest.raises(DistributionError, match="duplicate"):
+        verify_manifest(root)
+
+
+def test_signature_envelope_rejects_unrecognized_claim_fields(tmp_path: Path):
+    root = _package(tmp_path)
+    _create(root)
+    private_path, public_path, fingerprint = _keypair(tmp_path / "keys")
+    sign_manifest(root, private_path)
+    path = root / "DISTRIBUTION-MANIFEST.sig.json"
+    envelope = json.loads(path.read_text(encoding="utf-8"))
+    envelope["clinical_efficacy_claimed"] = True
+    path.write_text(json.dumps(envelope), encoding="utf-8")
+    with pytest.raises(DistributionError, match="signature envelope"):
+        verify_distribution(root, public_path, fingerprint)
