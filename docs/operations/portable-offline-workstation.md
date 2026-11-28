@@ -88,3 +88,56 @@ Each Windows/Linux packaging job generates `SBOM.cdx.json` after wheelhouse chec
 The SBOM is deliberately a **component inventory only**: it does not claim a dependency graph, vulnerability scan, license audit, or license approval. License values are copied as untrusted wheel metadata when present; every component is explicitly marked `tmrds:license-review=not-performed`. The BOM metadata marks `tmrds:dependency-graph=component-inventory-only`, `tmrds:dependency-license-review=not-performed`, and `tmrds:clinical-validation-completed=false`. A separate supply-chain audit and human license review remain required before distribution.
 
 The generator refuses an unverified/tampered wheelhouse, duplicate normalized distributions, ambiguous or missing wheel metadata, unsafe ZIP member paths, symlinks, invalid source commits/targets, and overwriting an existing SBOM. The inventory is deterministic for identical wheelhouse bytes, package metadata and source commit.
+
+
+## Pre-extraction artifact ZIP verification
+
+The GitHub Actions artifact is a ZIP container around the package directory. Verify its SHA-256 **before extracting it**. The helper `scripts/verify_offline_artifact.py` uses only the Python standard library and must be obtained from a separate TMRDS source checkout pinned to the exact `head_sha` of the workflow run that created the artifact. It is intentionally not used as its own trust bootstrap from inside the unverified ZIP.
+
+For a public repository, retrieve the artifact's `digest` field from GitHub's artifact metadata (the value is prefixed with `sha256:`). The GitHub CLI example below requires access to the repository's Actions artifact metadata:
+
+```bash
+# In a separate trusted source checkout:
+git clone https://github.com/ATphobia22/TMRDS.git tmrds-source
+cd tmrds-source
+git fetch origin <workflow-run-head-sha>
+git checkout --detach <workflow-run-head-sha>
+
+# Obtain the digest from the GitHub artifact metadata, not from inside the ZIP.
+digest=$(gh api repos/ATphobia22/TMRDS/actions/artifacts/<artifact-id> --jq .digest | sed 's/^sha256://')
+
+# The destination must not already exist.
+python scripts/verify_offline_artifact.py /path/to/downloaded-artifact.zip \
+  --expected-sha256 "$digest" \
+  --output /path/to/offline-release
+```
+
+On Windows PowerShell, the same sequence is:
+
+```powershell
+git clone https://github.com/ATphobia22/TMRDS.git tmrds-source
+Set-Location tmrds-source
+git fetch origin <workflow-run-head-sha>
+git checkout --detach <workflow-run-head-sha>
+$Digest = gh api repos/ATphobia22/TMRDS/actions/artifacts/<artifact-id> --jq .digest
+$Digest = $Digest -replace '^sha256:', ''
+python scripts/verify_offline_artifact.py C:\\path\\to\\downloaded-artifact.zip `
+  --expected-sha256 $Digest `
+  --output C:\\path\\to\\offline-release
+```
+
+The verifier rejects a digest mismatch, malformed ZIP, path traversal, absolute/drive paths, symlinks, special filesystem entries, duplicate or case-colliding paths, file/directory collisions, encrypted members, unsupported compression, CRC failures, excessive member/file counts, oversized members or total expansion, and excessive compression ratios. It writes files into a new destination and refuses to overwrite an existing directory. Resource limits are conservative defaults in the script.
+
+A successful result means only that the downloaded ZIP matched the independently retrieved GitHub artifact digest and was safely extracted. The digest is an integrity check, **not a publisher signature**. After extraction, inspect the package's research-only manifest. For a future signed package, verify its Ed25519 signature against a separately trusted public-key fingerprint before installing any wheel:
+
+```powershell
+# Unsigned current preview: inventory integrity only (cryptography must be trusted separately).
+py -3.11 scripts\\distribution_signing.py verify-manifest C:\\path\\to\\offline-release
+
+# Signed release only: require an independently distributed key and fingerprint.
+py -3.11 scripts\\distribution_signing.py verify C:\\path\\to\\offline-release `
+  --public-key C:\\secure\\trusted-tmrds-release.pem `
+  --expected-public-key-sha256 <64-character-out-of-band-fingerprint>
+```
+
+The current Windows/Linux CI previews remain unsigned. Do not describe a successful ZIP digest check or unsigned inventory check as publisher authentication.
