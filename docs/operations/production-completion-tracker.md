@@ -369,3 +369,80 @@ Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad` with `protected=false`; 
 These are unsigned research-preview packages, not standalone executables or public releases. The existing publisher key and independently distributed fingerprint are still required for signing; no key was created or changed. macOS/ARM64 packaging, clean-host install/restore validation, independent review, owner-configured branch protection and final external privacy/safety review remain open. No PHI, live EHR writes, paid services/hardware jobs, or public release publication occurred.
 
 Next gate: finish OHIF research build, then obtain independent review and owner-configured branch protection before integration. Do not merge or publish unsigned artifacts as a release.
+
+
+## Latest engineering run — 2026-11-28 — pre-extraction artifact verifier
+
+### Repository and PR inspection
+
+- Repository: `ATphobia22/TMRDS`, default branch `main`.
+- Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`; no main-branch write or merge occurred.
+- PR #86 tracker head before this update: `a715111db6efacb98c7a3505b9f3e6166bc71e99`; its six PR-triggered workflows were successful.
+- PR #87 authentication scopes: `775a34ba03659500fb2f9b14bfadf104fa5fb5e1`; six workflows successful.
+- PR #88 local two-qubit VQE: `8cc953b559a669d6a914ad85d443ac7ff504656c`; six workflows successful.
+- PR #89 evidence hash-chain ledger: `18d47e1422e19ec64a713aa2e4b4b8e1c6073113`; six workflows successful.
+- PR #90 FHIR/OMOP subset: `5b535117af0c22377cf7c0a01e3a033037f2bf1b`; six workflows successful; remains draft.
+- PR #91 distribution: latest exact head `3225d02ece3bf17175c634d647791cef80fc846d`; all seven workflows successful.
+- PRs #86–#91 remain open. Review-submission queries returned no independent reviews. No merge was attempted.
+
+### New bounded implementation: pre-extraction artifact ZIP verification
+
+PR #91 now includes:
+
+- `scripts/verify_offline_artifact.py`: standard-library-only host-side verifier that requires an expected SHA-256 supplied independently from GitHub artifact metadata before extracting a ZIP.
+- `tests/test_offline_artifact_archive.py`: synthetic cases for valid extraction, digest mismatch, traversal/absolute/drive paths, backslash and Unicode normalization, symlinks, special files, duplicate/case-colliding entries, file/directory collisions, size/count/ratio limits, CRC failures, output overwrite and invalid limit values.
+- QRCE offline workflow integration for the local policy, Windows and Linux test commands.
+- Updated offline workstation documentation with GitHub artifact metadata retrieval and Windows/Linux invocation examples.
+
+The verifier rejects unsafe ZIP members, validates CRCs while streaming, caps archive/member/total sizes and compression ratios, checks the archive digest again after extraction, uses `O_NOFOLLOW` where supported, sanitizes executable modes, and refuses to overwrite an existing output directory. It is intentionally a source-checkout host tool rather than its own bootstrap inside the unverified ZIP. It reports `publisher_signature_verified=false`: the GitHub ZIP digest is integrity evidence, not publisher authentication.
+
+Implementation sequence:
+- Test-first contract: `031a6942573eae5edfd84eac7988b8884bf0c789`.
+- Initial verifier: `fe348ae1bb836e9e68d167213ce20c4c2b6d5800`.
+- No-follow archive open hardening: `254ba07b1c01052ddb67816b02144d10583094e2`.
+- Workflow integration: `8499068e2bab38775b6d37d19032b297fa9a18ef`.
+- Fixture corrections: `f5ecc62f31cd1c6b5e096470bdf762e2ff231f74`, `e5440419d6ab57c5976c6e21dfe23fcf1687f3f0`, and final portable backslash assertion `3225d02ece3bf17175c634d647791cef80fc846d`.
+- Documentation: `ae0c5245af7ed8dbbb8dc5fb356b91a68ac8d7b0`, then PowerShell/fetch example correction `f713ecb3f86e7255f91b85ce5ef95703b59397f1`.
+
+The first Windows exact-head run exposed a platform-specific test-fixture issue: the ZIP round-trip did not preserve the backslash member name as expected. The test was changed to call the path validator directly, independent of host ZIP normalization. The corrected Windows/Linux exact-head packaging tests passed. This was a test-fixture correction, not a bypass or skipped test.
+
+Local test execution in the model container: **18 passed** on Python 3.13.5. Python 3.11 was not installed locally; hosted GitHub Actions Python 3.11 results below are the platform verification evidence.
+
+### Exact-head hosted verification — PR #91
+
+Exact head: `3225d02ece3bf17175c634d647791cef80fc846d`.
+
+All seven workflows succeeded:
+- TMRDS CI run `46203469341`: **638 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**; Docker build/API liveness and focused IBM adapter/job-ledger tests passed.
+- Security and Interoperability `46203469410`: success.
+- CodeQL `46203469355`: Python and GitHub Actions analyses succeeded.
+- Supply Chain Security `46203469408`: dependency review and locked dependency audit succeeded.
+- Offline Specialist Workstation `46203469374`: success.
+- QRCE Offline Workstation `46203469482`: local policy succeeded; Windows packaging **70 passed, 1 warning**; Linux packaging **70 passed, 1 warning**.
+- Synthetic Imaging Tools `46203469338`: synthetic imaging, public documents, MONAI metrics and OHIF research build succeeded.
+
+### New exact-head distribution artifacts
+
+Both artifacts were downloaded from GitHub Actions, checked against their artifact metadata digests with the host-side verifier, safely extracted, and then checked with the package's unsigned inventory verifier.
+
+| Platform | Artifact ID | Size | ZIP SHA-256 | Expiry |
+|---|---:|---:|---|---|
+| Windows x64 | `15286628184` | 54,481,945 bytes | `a82398b10407e0bf70a3a4097440bb4e746a61681d0e8cc27a22852d42ebd24e` | 2026-12-05 23:51:23 UTC |
+| Linux x86_64 | `15285988138` | 64,111,432 bytes | `a6b1ebadb29f788d99349221faa1eb7eadd9d0cfca69857a996ba67c181a07c5` | 2026-12-05 23:50:58 UTC |
+
+Each archive verified to `artifact_sha256_verified_and_extracted`, with 49 ZIP entries (48 inventoried package files plus the top-level distribution manifest). The extracted manifest verifier returned `inventory_verified_not_signed` for 48 files. Both artifacts remain unsigned research previews; no Ed25519 publisher signature was created. They are portable Python 3.11 wheelhouses, not standalone executables.
+
+### Owner/admin and external gates
+
+- Issue #28 remains open. The previous verified repository state was `main.protected=false`; the connected GitHub integration exposes no branch-protection/ruleset write action and branch-protection read has returned HTTP 403. Owner/admin must configure and demonstrate PR/review/check enforcement, stale-approval dismissal, resolved conversations and force-push/deletion restrictions.
+- No independent reviews were returned for PRs #86–#91.
+- No merge, public release publication, credential change, paid service/hardware job, live EHR write or PHI transmission occurred.
+- No clinical efficacy, quantum advantage, hardware execution or regulatory-compliance claim is made.
+
+### Next actionable tasks
+
+1. Repository owner configures and demonstrates main branch protections under issue #28; keep the issue open until a failing check is shown to block merge.
+2. Obtain independent reviews for PRs #87–#91 and #86; recheck exact heads and all required checks before each authorized merge.
+3. After integration, perform a clean-host install from the Windows/Linux artifact using the out-of-band ZIP digest and operator-controlled Ed25519 key/fingerprint; do not use the package's own unverified crypto wheel as the trust bootstrap.
+4. Keep macOS/ARM64 unsupported until a matching runner, wheel profile and clean-host test are implemented.
+5. Continue with the next uncovered release gate only; avoid duplicate distribution/signing work while PR #91 is open.
