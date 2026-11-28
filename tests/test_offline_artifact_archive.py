@@ -85,7 +85,7 @@ def test_rejects_backslash_in_member_path() -> None:
     from scripts.verify_offline_artifact import _safe_archive_path
 
     with pytest.raises(ArtifactVerificationError, match="path"):
-        _safe_archive_path(r"folder\\windows.txt", 0)
+        _safe_archive_path("folder" + chr(92) + "windows.txt", 0)
 
 
 def test_rejects_symlink_and_special_file_entries(tmp_path: Path) -> None:
