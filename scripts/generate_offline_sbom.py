@@ -224,8 +224,11 @@ def generate_sbom(
         raise SBOMError("target does not match the current x86_64 build host")
 
     raw_wheelhouse = Path(wheelhouse)
-    if raw_wheelhouse.is_symlink():
-        raise SBOMError("wheelhouse must not be a symlink")
+    current_wheelhouse = raw_wheelhouse.absolute()
+    while current_wheelhouse != current_wheelhouse.parent:
+        if current_wheelhouse.is_symlink():
+            raise SBOMError("wheelhouse path must not contain symlinks")
+        current_wheelhouse = current_wheelhouse.parent
     wheelhouse_root = raw_wheelhouse.resolve(strict=True)
     output_path = _safe_output_path(Path(output), wheelhouse_root)
     rows, wheelhouse_digest = _read_verified_wheel_rows(wheelhouse_root)
