@@ -242,3 +242,30 @@ Configure main branch ruleset in GitHub settings. The current connector cannot r
 3. Have a repository administrator configure and demonstrate main ruleset enforcement under issue #28. Do not bypass protections or merge while `main.protected=false`.
 4. After owner-controlled protection and independent approvals, integrate the least-privilege auth PR (#87) before dependent protected workflow changes; then review the ledger (#89), interoperability (#90), isolated VQE research (#88), distribution (#91), and tracker (#86) in dependency order. Re-run checks on each exact merge candidate.
 5. Continue Linux/macOS distribution and clean-host verification only after the Windows package contract is stable. The current Windows wheelhouse is not a standalone executable and is not signed.
+
+
+## Latest engineering run — 2026-11-28 21:37 UTC
+
+- Scope remains exclusively `ATphobia22/TMRDS`; no TSM or River Valley work was performed.
+- Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`. No merge or main-branch write occurred.
+- Re-inspected all six open PRs (#86–#91), current main ref, recent workflow runs, PR review submissions, issue #28 and the repository rulesets endpoint. No submitted independent reviews were returned for PRs #86–#91. PR #91 is open and not merged.
+- PR #91 was extended with a cross-platform, standard-library-only allowlisted package assembler:
+  - `scripts/assemble_offline_distribution.py` copies only explicit application files and directory trees, rejects symlinked/special files, refuses symlinked output paths, constrains output to a child of the repository workspace, rejects source/output overlap and refuses non-empty destinations.
+  - Target labels are checked against the actual x86_64 Windows/Linux build host to prevent mislabeled artifacts.
+  - Windows packaging now uses the same assembler as Linux.
+  - `.github/workflows/qrce-offline-workstation.yml` adds an Ubuntu 24.04 x86_64 / Python 3.11 wheelhouse build with offline `--no-index` install, real reader tests, inventory generation and unsigned artifact upload.
+  - New `tests/test_distribution_assembly.py` covers allowlist-only copying, stable inventory ordering, missing inputs, symlinked sources/output, source/output overlap, non-empty output refusal, output confinement and target-label mismatch.
+  - `docs/operations/portable-offline-workstation.md` and `docs/operations/ci-release-gates.md` document the Linux preview and unsupported macOS/ARM64 targets.
+- PR #91 latest head: `6d0133340423a63d5245eccc0f18a27c78cbcb6e`. Commit sequence after the previously verified Windows-only head includes assembler `5a51e8bd7a2e71aab48e79ef7ac2de2a1311654f`, assembly tests `39687f27d8dfcfb97bb5ca001dbf4f99c2fcf991`, symlink output hardening `f93d64b18166b7d0c5b5c955433f9a339bb388fd`, Linux workflow `b648f2a03bedc5d23b92646acc4a846c2a38bb87`, Linux docs `3b789ba8bbc5c8b65db82a1283f1e75bc3a45707`, CI gate docs `a24c816625bfd6ab10609d09f1d4744008ae2648`, symlink regression `87a639e2ef26ca1872fd2486631a91b5980edb8a`, output confinement `56c475b471ab71fa6b8f977cee81032399f8b0b0`, outside-output test `9be8552de914bc5ab358c1dceab3972df8ca5c4c`, host-target validation `46281c550bf87ae6f5ab11bdfa433ba1ab9d71d9`, and target test `6d0133340423a63d5245eccc0f18a27c78cbcb6e`.
+- Exact-head workflows were queued/pending at inspection: TMRDS CI run `46192422471`, Security and Interoperability `46192422472`, CodeQL `46192422490`, Supply Chain Security `46192422478`, Synthetic Imaging Tools `46192422477`, and QRCE Offline Workstation Real Integrations `46192422470`. The offline workstation run had only its `local-policy-contract` job queued at that point. **No passing result or Linux artifact is claimed for this new head yet.**
+- Earlier Windows artifact `tmrds-offline-python311-win-x64-research-preview`, artifact ID `15279214997`, remains evidence for its earlier verified head only; it is not evidence for the new cross-platform assembler.
+- No local test execution is claimed. Hosted CI is the verification path for this PR head.
+- Issue #28 remains open. Repository metadata still reports `main.protected=false`; the rulesets endpoint returns an empty list. The connected GitHub integration exposes no branch-protection/ruleset write action and cannot read branch protection (HTTP 403). Do not merge or bypass protections.
+
+## Next bounded actions
+
+1. Recheck all six workflows for PR #91 exact head `6d0133340423a63d5245eccc0f18a27c78cbcb6e`; inspect Linux and Windows packaging logs, correct failures, and record artifact IDs only after successful exact-head runs.
+2. Recheck PRs #87–#90 on their current heads and retain exact workflow/review evidence; do not substitute prior-head green checks.
+3. Obtain independent review and owner-configured branch protection before any merge. Keep issue #28 open until a failing check is demonstrated to block merge.
+4. After Windows/Linux CI passes, perform clean-host install and signed verification only with an independently controlled release key; do not create keys, publish releases, or claim macOS/ARM64 support without separate work and authorization.
+5. Continue only the next uncovered release blocker; avoid duplicate implementations while PRs #87–#91 remain open.
