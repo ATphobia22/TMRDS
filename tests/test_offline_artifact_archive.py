@@ -1,0 +1,181 @@
+"""Synthetic security tests for verifying and safely extracting CI ZIP artifacts."""
+from __future__ import annotations
+
+import hashlib
+import stat
+import warnings
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from scripts.verify_offline_artifact import (
+    ArtifactVerificationError,
+    verify_and_extract_artifact,
+)
+
+
+def _archive(path: Path, entries: list[tuple[str, bytes, int | None]]) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+        for name, payload, mode in entries:
+            info = zipfile.ZipInfo(name)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            if mode is not None:
+                info.external_attr = mode << 16
+            bundle.writestr(info, payload)
+    return path
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_verifies_out_of_band_digest_and_extracts_regular_files(tmp_path: Path) -> None:
+    archive = _archive(tmp_path / "artifact.zip", [
+        ("README.md", b"research-only\\n", stat.S_IFREG | 0o644),
+        ("wheelhouse/example.whl", b"synthetic wheel bytes", stat.S_IFREG | 0o644),
+        ("scripts/", b"", stat.S_IFDIR | 0o755),
+        ("scripts/run.py", b"print('local')\\n", stat.S_IFREG | 0o755),
+    ])
+    output = tmp_path / "extracted"
+
+    result = verify_and_extract_artifact(archive, _digest(archive), output)
+
+    assert result["status"] == "artifact_sha256_verified_and_extracted"
+    assert result["file_count"] == 3
+    assert (output / "README.md").read_bytes() == b"research-only\\n"
+    assert (output / "wheelhouse/example.whl").read_bytes() == b"synthetic wheel bytes"
+    assert (output / "scripts/run.py").read_bytes() == b"print('local')\\n"
+    assert not (tmp_path / "escape.txt").exists()
+
+
+def test_rejects_digest_mismatch_before_creating_output(tmp_path: Path) -> None:
+    archive = _archive(tmp_path / "artifact.zip", [("file.txt", b"content", None)])
+    output = tmp_path / "extracted"
+
+    with pytest.raises(ArtifactVerificationError, match="SHA-256"):
+        verify_and_extract_artifact(archive, "0" * 64, output)
+
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("member", [
+    "../escape.txt",
+    "/absolute.txt",
+    "C:/drive.txt",
+    "folder\\\\windows.txt",
+    "folder//empty-segment.txt",
+    "folder/./dot.txt",
+    "folder/../parent.txt",
+    "folder/e\\u0301.txt",
+])
+def test_rejects_unsafe_member_paths_without_writing_outside(tmp_path: Path, member: str) -> None:
+    archive = _archive(tmp_path / "artifact.zip", [(member, b"bad", None)])
+    output = tmp_path / "extracted"
+
+    with pytest.raises(ArtifactVerificationError, match="path"):
+        verify_and_extract_artifact(archive, _digest(archive), output)
+
+    assert not output.exists()
+    assert not (tmp_path / "escape.txt").exists()
+
+
+def test_rejects_symlink_and_special_file_entries(tmp_path: Path) -> None:
+    for name, mode, message in [
+        ("link", stat.S_IFLNK | 0o777, "symlink"),
+        ("fifo", stat.S_IFIFO | 0o600, "special"),
+    ]:
+        archive = _archive(tmp_path / f"{name}.zip", [(name, b"target", mode)])
+        output = tmp_path / f"{name}-out"
+        with pytest.raises(ArtifactVerificationError, match=message):
+            verify_and_extract_artifact(archive, _digest(archive), output)
+        assert not output.exists()
+
+
+def test_rejects_duplicate_and_case_colliding_names(tmp_path: Path) -> None:
+    duplicate = tmp_path / "duplicate.zip"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        _archive(duplicate, [
+            ("README.md", b"one", None),
+            ("README.md", b"two", None),
+        ])
+    with pytest.raises(ArtifactVerificationError, match="duplicate"):
+        verify_and_extract_artifact(duplicate, _digest(duplicate), tmp_path / "duplicate-out")
+
+    collision = _archive(tmp_path / "case.zip", [
+        ("Readme.md", b"one", None),
+        ("README.MD", b"two", None),
+    ])
+    with pytest.raises(ArtifactVerificationError, match="duplicate"):
+        verify_and_extract_artifact(collision, _digest(collision), tmp_path / "case-out")
+
+
+def test_rejects_file_directory_prefix_collisions(tmp_path: Path) -> None:
+    archive = _archive(tmp_path / "collision.zip", [
+        ("data", b"file", None),
+        ("data/child.txt", b"child", None),
+    ])
+    with pytest.raises(ArtifactVerificationError, match="conflict"):
+        verify_and_extract_artifact(archive, _digest(archive), tmp_path / "out")
+
+
+def test_enforces_archive_file_count_member_and_total_limits(tmp_path: Path) -> None:
+    archive = _archive(tmp_path / "limits.zip", [
+        ("one.txt", b"12345", None),
+        ("two.txt", b"67890", None),
+    ])
+    digest = _digest(archive)
+    with pytest.raises(ArtifactVerificationError, match="file count"):
+        verify_and_extract_artifact(archive, digest, tmp_path / "count", max_files=1)
+    with pytest.raises(ArtifactVerificationError, match="member size"):
+        verify_and_extract_artifact(archive, digest, tmp_path / "member", max_member_bytes=4)
+    with pytest.raises(ArtifactVerificationError, match="total uncompressed"):
+        verify_and_extract_artifact(archive, digest, tmp_path / "total", max_total_bytes=9)
+
+
+def test_enforces_compression_ratio_limit(tmp_path: Path) -> None:
+    archive = _archive(tmp_path / "ratio.zip", [("zeros.bin", b"0" * 100_000, None)])
+    with pytest.raises(ArtifactVerificationError, match="compression ratio"):
+        verify_and_extract_artifact(
+            archive, _digest(archive), tmp_path / "out", max_compression_ratio=2
+        )
+
+
+def test_rejects_corrupt_member_crc_even_when_archive_digest_matches(tmp_path: Path) -> None:
+    archive = tmp_path / "crc.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as bundle:
+        bundle.writestr("payload.txt", b"integrity-check")
+    raw = archive.read_bytes()
+    archive.write_bytes(raw.replace(b"integrity-check", b"integrity-checX", 1))
+
+    with pytest.raises(ArtifactVerificationError, match="CRC|corrupt|invalid"):
+        verify_and_extract_artifact(archive, _digest(archive), tmp_path / "out")
+
+
+def test_refuses_existing_destination_and_symlinked_archive(tmp_path: Path) -> None:
+    archive = _archive(tmp_path / "artifact.zip", [("file.txt", b"content", None)])
+    output = tmp_path / "existing"
+    output.mkdir()
+    with pytest.raises(ArtifactVerificationError, match="already exists"):
+        verify_and_extract_artifact(archive, _digest(archive), output)
+
+    alias = tmp_path / "alias.zip"
+    try:
+        alias.symlink_to(archive)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is unavailable on this runner")
+    with pytest.raises(ArtifactVerificationError, match="symlink"):
+        verify_and_extract_artifact(alias, _digest(archive), tmp_path / "alias-out")
+
+
+def test_rejects_non_finite_or_non_integer_resource_limits(tmp_path: Path) -> None:
+    archive = _archive(tmp_path / "limits.zip", [("file.txt", b"ok", None)])
+    digest = _digest(archive)
+    with pytest.raises(ArtifactVerificationError, match="finite positive"):
+        verify_and_extract_artifact(
+            archive, digest, tmp_path / "nan", max_compression_ratio=float("nan")
+        )
+    with pytest.raises(ArtifactVerificationError, match="positive integer"):
+        verify_and_extract_artifact(archive, digest, tmp_path / "float", max_files=1.5)
