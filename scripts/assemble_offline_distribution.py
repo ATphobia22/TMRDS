@@ -8,11 +8,12 @@ existing non-empty destination. It does not install dependencies or sign output.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
 import stat
-from typing import Iterable
+import sys
 
 FILE_MAP: tuple[tuple[str, str], ...] = (
     ("engines/__init__.py", "engines/__init__.py"),
@@ -97,8 +98,13 @@ def assemble_distribution(repo_root: Path, output_dir: Path) -> dict[str, object
     root = repo_root.resolve(strict=True)
     if not root.is_dir():
         raise ValueError("Repository root must be a directory")
-    output = output_dir if output_dir.is_absolute() else root / output_dir
-    output = output.resolve(strict=False)
+    raw_output = output_dir if output_dir.is_absolute() else root / output_dir
+    current = raw_output
+    while current != current.parent:
+        if current.is_symlink():
+            raise ValueError("Symlinked package output path is not permitted")
+        current = current.parent
+    output = raw_output.resolve(strict=False)
 
     sources = [(_source_path(root, src), _validate_relative(dst)) for src, dst in FILE_MAP]
     sources.extend((_source_path(root, src), _validate_relative(dst)) for src, dst in DIRECTORY_MAP)
@@ -150,10 +156,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = assemble_distribution(args.repo_root, args.output)
         result["target"] = args.target
-        print(__import__("json").dumps(result, sort_keys=True, indent=2))
+        print(json.dumps(result, sort_keys=True, indent=2))
         return 0
     except (OSError, ValueError) as error:
-        print("Offline package assembly refused: " + str(error), file=__import__("sys").stderr)
+        print("Offline package assembly refused: " + str(error), file=sys.stderr)
         return 2
 
 
