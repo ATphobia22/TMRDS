@@ -100,7 +100,7 @@ For a public repository, retrieve the artifact's `digest` field from GitHub's ar
 # In a separate trusted source checkout:
 git clone https://github.com/ATphobia22/TMRDS.git tmrds-source
 cd tmrds-source
-git fetch origin <workflow-run-head-sha>
+git fetch origin <workflow-run-head-branch>
 git checkout --detach <workflow-run-head-sha>
 
 # Obtain the digest from the GitHub artifact metadata, not from inside the ZIP.
@@ -117,13 +117,13 @@ On Windows PowerShell, the same sequence is:
 ```powershell
 git clone https://github.com/ATphobia22/TMRDS.git tmrds-source
 Set-Location tmrds-source
-git fetch origin <workflow-run-head-sha>
+git fetch origin <workflow-run-head-branch>
 git checkout --detach <workflow-run-head-sha>
 $Digest = gh api repos/ATphobia22/TMRDS/actions/artifacts/<artifact-id> --jq .digest
 $Digest = $Digest -replace '^sha256:', ''
-python scripts/verify_offline_artifact.py C:\\path\\to\\downloaded-artifact.zip `
+python scripts/verify_offline_artifact.py C:\path\to\downloaded-artifact.zip `
   --expected-sha256 $Digest `
-  --output C:\\path\\to\\offline-release
+  --output C:\path\to\offline-release
 ```
 
 The verifier rejects a digest mismatch, malformed ZIP, path traversal, absolute/drive paths, symlinks, special filesystem entries, duplicate or case-colliding paths, file/directory collisions, encrypted members, unsupported compression, CRC failures, excessive member/file counts, oversized members or total expansion, and excessive compression ratios. It writes files into a new destination and refuses to overwrite an existing directory. Resource limits are conservative defaults in the script.
@@ -132,11 +132,11 @@ A successful result means only that the downloaded ZIP matched the independently
 
 ```powershell
 # Unsigned current preview: inventory integrity only (cryptography must be trusted separately).
-py -3.11 scripts\\distribution_signing.py verify-manifest C:\\path\\to\\offline-release
+py -3.11 scripts\distribution_signing.py verify-manifest C:\path\to\offline-release
 
 # Signed release only: require an independently distributed key and fingerprint.
-py -3.11 scripts\\distribution_signing.py verify C:\\path\\to\\offline-release `
-  --public-key C:\\secure\\trusted-tmrds-release.pem `
+py -3.11 scripts\distribution_signing.py verify C:\path\to\offline-release `
+  --public-key C:\secure\trusted-tmrds-release.pem `
   --expected-public-key-sha256 <64-character-out-of-band-fingerprint>
 ```
 
