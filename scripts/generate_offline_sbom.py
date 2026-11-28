@@ -71,6 +71,8 @@ def _safe_output_path(output: Path, wheelhouse: Path) -> Path:
     if not parent.is_dir() or not wheel_root.is_dir():
         raise SBOMError("SBOM output parent and wheelhouse must be directories")
     resolved = parent / raw.name
+    if resolved.parent != wheel_root.parent:
+        raise SBOMError("SBOM output must be a direct child of the package root")
     if resolved == wheel_root or wheel_root in resolved.parents:
         raise SBOMError("SBOM output must be outside the wheelhouse directory")
     return resolved
