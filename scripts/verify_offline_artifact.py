@@ -208,15 +208,6 @@ def verify_and_extract_artifact(
     archive = Path(archive_path)
     if archive.is_symlink():
         raise ArtifactVerificationError("artifact archive symlink is not permitted")
-    try:
-        archive_info = archive.stat(follow_symlinks=False)
-    except OSError as exc:
-        raise ArtifactVerificationError("artifact archive is missing or unreadable") from exc
-    if not stat.S_ISREG(archive_info.st_mode):
-        raise ArtifactVerificationError("artifact archive must be a regular file")
-    if archive_info.st_size > max_archive_bytes:
-        raise ArtifactVerificationError("artifact archive exceeds the maximum compressed size")
-
     raw_output = Path(output_dir)
     if raw_output.name in {"", ".", ".."}:
         raise ArtifactVerificationError("output directory must name a new child directory")
@@ -231,8 +222,19 @@ def verify_and_extract_artifact(
         raise ArtifactVerificationError("output directory already exists; refusing to overwrite")
 
     try:
-        with archive.open("rb") as stream:
-            before_digest, _ = _hash_stream(stream, maximum=max_archive_bytes)
+        open_flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(archive, open_flags)
+        with os.fdopen(descriptor, "rb") as stream:
+            archive_info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(archive_info.st_mode):
+                raise ArtifactVerificationError("artifact archive must be a regular file")
+            if archive_info.st_size > max_archive_bytes:
+                raise ArtifactVerificationError("artifact archive exceeds the maximum compressed size")
+            if archive.is_symlink():
+                raise ArtifactVerificationError("artifact archive symlink is not permitted")
+            before_digest, hashed_size = _hash_stream(stream, maximum=max_archive_bytes)
+            if hashed_size != archive_info.st_size:
+                raise ArtifactVerificationError("artifact archive changed while its digest was calculated")
             if not hmac.compare_digest(before_digest, expected_sha256.casefold()):
                 raise ArtifactVerificationError("artifact archive SHA-256 does not match the trusted expected digest")
             stream.seek(0)
