@@ -331,3 +331,41 @@ The SBOM records exact wheel SHA-256 values, PURLs, wheel metadata, source commi
 Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad` and `protected=false`; repository rulesets remain empty and branch-protection GET remains HTTP 403 to this integration. PR #91 remains open with no independent review. PRs #86–#91 remain open; no merge was performed. No publisher key was created or used, no PHI was transmitted, no paid hardware/service was used, and no public release was published.
 
 Next gate: complete current-head Windows/Linux package builds, inspect the generated CycloneDX files and final package manifests, record artifact IDs/digests, then obtain independent review and owner-configured branch protection before integration.
+
+
+## SBOM-enabled Windows/Linux artifact verification — 2026-11-28 22:45 UTC
+
+Current PR #91 head remains `6412976464a4075ea2e1c342d4c9814ebd938161`.
+
+### Exact-head hosted CI
+
+- TMRDS CI run `46197950071`: success; **620 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**. Focused IBM Quantum adapter/job-ledger tests: **23 passed, 19 subtests passed**. Docker image build and API liveness passed.
+- Security and Interoperability run `46197949984`: success; **620 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**.
+- CodeQL run `46197949995`: both Python and GitHub Actions analyses succeeded.
+- Supply Chain Security run `46197950000`: dependency review and pinned test/runtime audits succeeded; pip-audit reported no known vulnerabilities.
+- Offline Specialist Workstation run `46197949987`: success.
+- QRCE Offline Workstation run `46197950044`: all three jobs succeeded. Local policy **34 passed, 4 skipped, 1 warning**; Windows packaging **52 passed, 1 warning**; Linux packaging **52 passed, 1 warning**. Both platform builds generated CycloneDX SBOMs and SHA-256 distribution manifests and verified the unsigned inventories.
+- Synthetic Imaging run `46197949983`: MONAI metrics, public-documents and synthetic-imaging jobs succeeded; OHIF research build remained in progress at this checkpoint.
+
+### Downloaded artifact and manifest verification
+
+GitHub artifact ZIPs were downloaded into the execution container. Their computed SHA-256 digests exactly matched the GitHub Actions artifact metadata. Both ZIPs were extracted; the SBOM and package manifest were inspected; the packaged verifier was run independently against each extracted directory and returned exit code 0.
+
+| Platform | Artifact ID | Size | ZIP SHA-256 | Expiry |
+|---|---:|---:|---|---|
+| Linux x86_64 | `15284561319` | 64,110,378 bytes | `1ada2486dc79d2224c927e3f5977a580832e5ef575b42110ab078862c7d3c589` | 2026-12-05 22:42:59 UTC |
+| Windows x64 | `15283399983` | 54,480,890 bytes | `d06d98704c9c46cbd771e008dd7b4780ebc09b569f3fbf947c33d673050aecf2` | 2026-12-05 22:43:09 UTC |
+
+Both packages contain 49 ZIP entries: 48 inventory records plus the distribution manifest. Each manifest identifies source commit `6412976464a4075ea2e1c342d4c9814ebd938161`, the correct target and the SBOM. Each CycloneDX 1.6 file contains 9 wheel components with the exact wheel SHA-256 values and explicit `license-review=not-performed` and `component-inventory-only` declarations. The packaged verifier reports `inventory_verified_not_signed`; no signature was generated.
+
+The artifact links are available in PR #91 and directly at:
+- [Linux research-preview artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46197950044/artifacts/15284561319)
+- [Windows research-preview artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46197950044/artifacts/15283399983)
+
+### Integration and remaining gates
+
+Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad` with `protected=false`; repository rulesets remain empty and branch-protection GET returns HTTP 403 to this integration. PRs #86–#91 remain open and no independent review submissions were returned. No merge was performed. PR #91's six non-imaging workflows are green; OHIF research build remains the only active workflow job at this checkpoint.
+
+These are unsigned research-preview packages, not standalone executables or public releases. The existing publisher key and independently distributed fingerprint are still required for signing; no key was created or changed. macOS/ARM64 packaging, clean-host install/restore validation, independent review, owner-configured branch protection and final external privacy/safety review remain open. No PHI, live EHR writes, paid services/hardware jobs, or public release publication occurred.
+
+Next gate: finish OHIF research build, then obtain independent review and owner-configured branch protection before integration. Do not merge or publish unsigned artifacts as a release.
