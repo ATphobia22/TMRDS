@@ -269,3 +269,16 @@ Configure main branch ruleset in GitHub settings. The current connector cannot r
 3. Obtain independent review and owner-configured branch protection before any merge. Keep issue #28 open until a failing check is demonstrated to block merge.
 4. After Windows/Linux CI passes, perform clean-host install and signed verification only with an independently controlled release key; do not create keys, publish releases, or claim macOS/ARM64 support without separate work and authorization.
 5. Continue only the next uncovered release blocker; avoid duplicate implementations while PRs #87–#91 remain open.
+
+
+## Verification checkpoint — 2026-11-28 21:38 UTC
+
+- PR #87 exact head `775a34ba03659500fb2f9b14bfadf104fa5fb5e1`: all six PR workflows completed successfully (TMRDS CI, Security and Interoperability, CodeQL, Supply Chain Security, QRCE Offline Workstation Real Integrations, Synthetic Imaging Tools).
+- PR #88 exact head `8cc953b559a669d6a914ad85d443ac7ff504656c`: all six workflows completed successfully.
+- PR #89 exact head `18d47e1422e19ec64a713aa2e4b4b8e1c6073113`: all six workflows completed successfully.
+- PR #90 exact head `5b535117af0c22377cf7c0a01e3a033037f2bf1b`: all six workflows completed successfully. PR #90 remains draft.
+- PR #91 exact head `6d0133340423a63d5245eccc0f18a27c78cbcb6e`: Security and Interoperability run `46192422472` and Supply Chain Security run `46192422478` succeeded. TMRDS CI run `46192422471` was still in progress (Docker build active after successful compile, workflow-security, secret scan, route audit and Compose validation). QRCE Offline Workstation run `46192422470`, Synthetic Imaging run `46192422477`, and CodeQL run `46192422490` were queued. No exact-head 13/13 result or new artifact is claimed.
+- PR #86 tracker head before this checkpoint: `be3091236213dd14c658ce5ff2a81f21556a5dc8`; this update advances the documentation branch and will require its own fresh checks. No independent review submissions were returned for PRs #86–#91.
+- Repository branch endpoint confirms `main.protected=false`; required status-check enforcement is off. Rulesets endpoint returns `[]`. Branch-protection GET remains HTTP 403 to this integration, and no branch-protection write action is available.
+- A local Git clone attempt could not resolve `github.com` in the execution container. No local test/build run is claimed; hosted GitHub Actions remains the available verification path in this run.
+- No merges, live EHR writes, paid services/hardware jobs, credential changes, PHI transmission, or public releases were performed.
