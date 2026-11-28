@@ -56,11 +56,11 @@ jobs:
       - name: Generate deterministic CycloneDX inventory for the exact wheelhouse
         shell: pwsh
         run: |
-          python scripts/generate_offline_sbom.py --wheelhouse offline-release/wheelhouse --output offline-release/SBOM.cdx.json --package-name TMRDS-QRCE-Offline-Workstation --version research-preview --target win-x64 --source-commit $env:GITHUB_SHA
+          python scripts/generate_offline_sbom.py --wheelhouse offline-release/wheelhouse --output offline-release/SBOM.cdx.json --package-name TMRDS-QRCE-Offline-Workstation --version research-preview --target win-x64 --source-commit "${{ github.event.pull_request.head.sha || github.sha }}"
       - name: Create and verify deterministic full-package inventory (unsigned until operator signing)
         shell: pwsh
         run: |
-          python scripts/distribution_signing.py manifest offline-release --package-name TMRDS-QRCE-Offline-Workstation --version research-preview --target win-x64 --source-commit $env:GITHUB_SHA
+          python scripts/distribution_signing.py manifest offline-release --package-name TMRDS-QRCE-Offline-Workstation --version research-preview --target win-x64 --source-commit "${{ github.event.pull_request.head.sha || github.sha }}"
           python scripts/distribution_signing.py verify-manifest offline-release
       - name: Publish tested Windows Python wheelhouse artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4
@@ -97,10 +97,10 @@ jobs:
       - name: Assemble portable Python 3.11 wheelhouse
         run: python scripts/assemble_offline_distribution.py --output offline-release --target linux-x64
       - name: Generate deterministic CycloneDX inventory for the exact wheelhouse
-        run: python scripts/generate_offline_sbom.py --wheelhouse offline-release/wheelhouse --output offline-release/SBOM.cdx.json --package-name TMRDS-QRCE-Offline-Workstation --version research-preview --target linux-x64 --source-commit "$GITHUB_SHA"
+        run: python scripts/generate_offline_sbom.py --wheelhouse offline-release/wheelhouse --output offline-release/SBOM.cdx.json --package-name TMRDS-QRCE-Offline-Workstation --version research-preview --target linux-x64 --source-commit "${{ github.event.pull_request.head.sha || github.sha }}"
       - name: Create and verify deterministic full-package inventory (unsigned until operator signing)
         run: |
-          python scripts/distribution_signing.py manifest offline-release --package-name TMRDS-QRCE-Offline-Workstation --version research-preview --target linux-x64 --source-commit "$GITHUB_SHA"
+          python scripts/distribution_signing.py manifest offline-release --package-name TMRDS-QRCE-Offline-Workstation --version research-preview --target linux-x64 --source-commit "${{ github.event.pull_request.head.sha || github.sha }}"
           python scripts/distribution_signing.py verify-manifest offline-release
       - name: Publish tested Linux Python wheelhouse artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4
