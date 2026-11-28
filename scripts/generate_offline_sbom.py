@@ -22,7 +22,7 @@ from urllib.parse import quote
 import zipfile
 from typing import Any
 
-from scripts import qrce_wheelhouse
+if __package__:\n    from . import qrce_wheelhouse\nelse:\n    import qrce_wheelhouse
 
 MANIFEST_NAME = qrce_wheelhouse.MANIFEST
 SBOM_SCHEMA_VERSION = "1.6"
