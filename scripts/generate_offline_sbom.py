@@ -27,11 +27,11 @@ from scripts import qrce_wheelhouse
 MANIFEST_NAME = qrce_wheelhouse.MANIFEST
 SBOM_SCHEMA_VERSION = "1.6"
 MAX_METADATA_BYTES = 1024 * 1024
-_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}\\Z")
-_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,255}\\Z")
-_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9.!+_-]{0,127}\\Z")
-_SHA256 = re.compile(r"[0-9a-f]{64}\\Z")
-_COMMIT = re.compile(r"[0-9a-f]{40}\\Z")
+_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}\Z")
+_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,255}\Z")
+_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9.!+_-]{0,127}\Z")
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+_COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 
 
 class SBOMError(ValueError):
@@ -86,7 +86,7 @@ def _read_wheel_metadata(wheel: Path) -> tuple[str, str, str | None, str | None]
                 name = info.filename
                 if (
                     not name
-                    or "\\\\" in name
+                    or "\\" in name
                     or name.startswith("/")
                     or any(part in {"", ".", ".."} for part in name.rstrip("/").split("/"))
                 ):
@@ -150,6 +150,8 @@ def _read_verified_wheel_rows(wheelhouse: Path) -> tuple[list[dict[str, Any]], s
         raise SBOMError("wheelhouse verification failed; refusing to generate an SBOM") from None
 
     manifest_path = root / MANIFEST_NAME
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise SBOMError("wheelhouse manifest must be a regular file")
     try:
         manifest_bytes = manifest_path.read_bytes()
         manifest = json.loads(manifest_bytes.decode("utf-8"), object_pairs_hook=_unique_object)
@@ -221,7 +223,10 @@ def generate_sbom(
     if sys.platform != expected_platform or machine not in {"x86_64", "amd64"}:
         raise SBOMError("target does not match the current x86_64 build host")
 
-    wheelhouse_root = Path(wheelhouse).resolve(strict=True)
+    raw_wheelhouse = Path(wheelhouse)
+    if raw_wheelhouse.is_symlink():
+        raise SBOMError("wheelhouse must not be a symlink")
+    wheelhouse_root = raw_wheelhouse.resolve(strict=True)
     output_path = _safe_output_path(Path(output), wheelhouse_root)
     rows, wheelhouse_digest = _read_verified_wheel_rows(wheelhouse_root)
 
