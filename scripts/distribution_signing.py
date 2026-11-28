@@ -136,13 +136,26 @@ def _write_new(path: Path, payload: bytes, *, mode: int = 0o644) -> None:
         raise DistributionError("unable to write distribution metadata") from exc
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject duplicate object keys instead of accepting parser-dependent last-wins data."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise DistributionError("metadata contains a duplicate JSON key")
+        result[key] = value
+    return result
+
+
 def _load_json_file(path: Path, *, maximum: int = MAX_MANIFEST_BYTES) -> dict[str, Any]:
     if path.is_symlink() or not path.is_file():
         raise DistributionError("required metadata file is missing or unsafe")
     if path.stat(follow_symlinks=False).st_size > maximum:
         raise DistributionError("metadata file exceeds the supported size limit")
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = json.loads(
+            path.read_text(encoding="utf-8"),
+            object_pairs_hook=_reject_duplicate_json_keys,
+        )
     except (OSError, UnicodeError, json.JSONDecodeError):
         raise DistributionError("metadata file is missing or invalid JSON") from None
     if not isinstance(value, dict):
@@ -151,10 +164,16 @@ def _load_json_file(path: Path, *, maximum: int = MAX_MANIFEST_BYTES) -> dict[st
 
 
 def _validate_manifest_shape(manifest: dict[str, Any]) -> None:
+    required_fields = {
+        "schema", "package", "source_commit", "files",
+        "file_count", "total_size_bytes", "claims",
+    }
+    if set(manifest) != required_fields:
+        raise DistributionError("manifest contains missing or unrecognized fields")
     if manifest.get("schema") != MANIFEST_SCHEMA:
         raise DistributionError("unsupported distribution manifest schema")
     package = manifest.get("package")
-    if not isinstance(package, dict) or not all(
+    if not isinstance(package, dict) or set(package) != {"name", "version", "target"} or not all(
         isinstance(package.get(field), str) and _LABEL.fullmatch(package[field])
         for field in ("name", "version", "target")
     ):
@@ -163,10 +182,22 @@ def _validate_manifest_shape(manifest: dict[str, Any]) -> None:
     if commit is not None and (not isinstance(commit, str) or not _SOURCE_COMMIT.fullmatch(commit)):
         raise DistributionError("manifest source commit must be a full lowercase Git SHA")
     claims = manifest.get("claims")
-    if not isinstance(claims, dict) or claims.get("research_only") is not True:
-        raise DistributionError("manifest must retain the research-only claim")
-    if claims.get("clinical_validation_completed") is not False:
-        raise DistributionError("manifest cannot claim clinical validation")
+    required_claims = {
+        "research_only": True,
+        "clinical_validation_completed": False,
+        "clinical_efficacy_claimed": False,
+        "quantum_advantage_claimed": False,
+    }
+    if (
+        not isinstance(claims, dict)
+        or set(claims) != set(required_claims)
+        or any(type(claims.get(key)) is not bool for key in required_claims)
+        or claims != required_claims
+    ):
+        raise DistributionError(
+            "manifest claims must remain research-only with no clinical validation, "
+            "clinical efficacy, or quantum advantage claim"
+        )
 
 
 def create_manifest(
@@ -221,8 +252,8 @@ def verify_manifest(root: Path) -> dict[str, Any]:
         raise DistributionError("manifest file inventory is empty or oversized")
     expected: dict[str, tuple[int, str]] = {}
     for row in rows:
-        if not isinstance(row, dict):
-            raise DistributionError("manifest file record is invalid")
+        if not isinstance(row, dict) or set(row) != {"path", "size_bytes", "sha256"}:
+            raise DistributionError("manifest file record contains missing or unrecognized fields")
         relative = _safe_relative(row.get("path"))
         size = row.get("size_bytes")
         digest = row.get("sha256")
@@ -354,6 +385,10 @@ def verify_distribution(
     if not hmac.compare_digest(fingerprint, expected_public_key_sha256.casefold()):
         raise DistributionError("trusted public-key fingerprint mismatch")
     envelope = _load_json_file(package_root / SIGNATURE_NAME, maximum=MAX_KEY_BYTES)
+    if set(envelope) != {
+        "schema", "algorithm", "manifest_sha256", "public_key_sha256", "signature_base64",
+    }:
+        raise DistributionError("signature envelope contains missing or unrecognized fields")
     if envelope.get("schema") != SIGNATURE_SCHEMA or envelope.get("algorithm") != "Ed25519":
         raise DistributionError("unsupported distribution signature envelope")
     manifest = _load_json_file(package_root / MANIFEST_NAME)
