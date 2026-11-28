@@ -5,6 +5,9 @@ from pathlib import Path
 
 import pytest
 
+import scripts.assemble_offline_distribution as assembler
+from scripts.assemble_offline_distribution import validate_target
+
 from scripts.assemble_offline_distribution import (
     DIRECTORY_MAP,
     FILE_MAP,
@@ -105,3 +108,13 @@ def test_assembler_rejects_output_outside_repository_root(tmp_path: Path) -> Non
 
     with pytest.raises(ValueError, match="child of repository root"):
         assemble_distribution(repo, tmp_path / "outside-release")
+
+
+def test_target_label_must_match_x64_build_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(assembler.sys, "platform", "linux")
+    monkeypatch.setattr(assembler.platform, "machine", lambda: "x86_64")
+    validate_target("linux-x64")
+
+    monkeypatch.setattr(assembler.sys, "platform", "darwin")
+    with pytest.raises(ValueError, match="does not match"):
+        validate_target("linux-x64")
