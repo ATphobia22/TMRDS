@@ -294,3 +294,40 @@ Configure main branch ruleset in GitHub settings. The current connector cannot r
 - CodeQL run `46192422490`: in progress. Synthetic Imaging run `46192422477`: queued.
 - No new package artifact was available at this checkpoint. The earlier Windows artifact remains tied to its older source commit.
 - PR #91 still has no independent review; main protection remains disabled. No merge or public release was performed.
+
+
+## Offline SBOM implementation and verification checkpoint — 2026-11-28 22:43 UTC
+
+PR #91 adds a deterministic offline CycloneDX component inventory to both x86_64 packaging targets.
+
+### Implementation
+
+- Test-first SBOM contract: `cf0c282c32d87b019ffe7f63c367b970a9374f36`.
+- Generator and initial strict validation: `ec8166de0c51a46d8ec6718d092b6fd4c0dbb73d`.
+- Output/path hardening and platform-aware tests: `41bb57fec1453b2090ec43d35331d497ec2e3bd9`, `64ba5cf4ee9adcaabf14dfeaab45bd6872ef0903`, `3f5234ebd3a53bc9419f16d87006313f489649d5`.
+- Workflow and documentation: `c3744c095e34d2c48e0224cfc40eb12f353737bd`, `9d4ea1d5587183a9584793e4c39f82075689cc11`, `5eb3dc82113f0d111b1f2516f5e4a05897b20e61`, `9670d5fdffec5f4fd4501348bb3d889f2371f386`.
+- Preserve SPDX License-Expression and ship generator: `0dc6d6b4a4594b092c4ab421ce40ceb51e695580`, `7db3bb216ee3db4f4a6492f81aff0825fd566cbf`, `8c0518d988feb0d27bbe4252f36f326d5211db69`, `846cc28bcbdbf6ea7b52f9da6f9cf9bea7aab58d`.
+- Bind provenance to PR head SHA or push SHA: `cb9a5f38d8f25920432ab5c898c4a15f7a3186ce`.
+- Enforce package-root confinement and packaged CLI test: `58cf5f44e1a9fbf074f381b926bc7c0aa715b6e3`, `268a48ca0e938e85595d405ccf65775104acbc79`, `cbc90034e7f9c424dbb79c1b7b7e46059e7556fd`, `a181674dd8a2ff6509b1bc70605856529719fa5a`.
+- Correct direct-script sibling import after packaging exposed ModuleNotFoundError: `f2933487024e0a2cc5b0f05de19fd798082304f1`; correct the generated import-block syntax in `6412976464a4075ea2e1c342d4c9814ebd938161`.
+
+The SBOM records exact wheel SHA-256 values, PURLs, wheel metadata, source commit, target, and wheelhouse-manifest digest. It is deterministic for identical inputs and is included before the full distribution manifest, so a future operator signature will cover it. It explicitly reports a component inventory only: no dependency graph, vulnerability audit, independent license review, or license approval is claimed. The generator rejects wheelhouse tampering, duplicate JSON keys, unsafe ZIP paths, symlinked paths, duplicate normalized packages, invalid target/commit, and output outside the package root.
+
+### Verification and discovered failure
+
+- Current PR #91 head: `6412976464a4075ea2e1c342d4c9814ebd938161`.
+- Security and Interoperability run `46197949984`: **success**; full non-integration suite **620 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**.
+- QRCE Offline Workstation run `46197950044`: `local-policy-contract` **success**, including the packaged CLI regression; **34 passed, 4 skipped, 1 warning**. Windows and Linux packaging jobs were still in progress at this checkpoint.
+- Offline Specialist Workstation run `46197949987`: **success**.
+- TMRDS CI run `46197950071`: in progress.
+- CodeQL run `46197949995`: Actions analysis passed; Python analysis in progress.
+- Supply Chain run `46197950000`: dependency review passed; locked dependency audit queued.
+- Synthetic Imaging run `46197949983`: queued.
+- On prior head `cb9a5f38d8f25920432ab5c898c4a15f7a3186ce`, both platform packaging jobs failed at SBOM CLI invocation with `ModuleNotFoundError: No module named 'scripts'`. The failure was traced to executing a file from the scripts directory; the import fallback and a packaged-CLI subprocess regression test were added. The current-head local-policy contract passes, but the current-head Windows/Linux package jobs must finish before this correction is considered platform-verified.
+- No SBOM-enabled artifact ID is claimed at this checkpoint.
+
+### Integration state
+
+Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad` and `protected=false`; repository rulesets remain empty and branch-protection GET remains HTTP 403 to this integration. PR #91 remains open with no independent review. PRs #86–#91 remain open; no merge was performed. No publisher key was created or used, no PHI was transmitted, no paid hardware/service was used, and no public release was published.
+
+Next gate: complete current-head Windows/Linux package builds, inspect the generated CycloneDX files and final package manifests, record artifact IDs/digests, then obtain independent review and owner-configured branch protection before integration.
