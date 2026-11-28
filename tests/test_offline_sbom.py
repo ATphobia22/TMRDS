@@ -246,11 +246,11 @@ def test_packaged_sbom_cli_imports_sibling_wheelhouse_module(tmp_path, monkeypat
     requirements = package_root / "deploy" / "offline" / "requirements.txt"
     wheelhouse.mkdir(parents=True)
     requirements.parent.mkdir(parents=True)
-    requirements.write_text("sample-pkg==1.2.3\\n", encoding="utf-8")
+    requirements.write_text("sample-pkg==1.2.3\n", encoding="utf-8")
     monkeypatch.setattr(qrce_wheelhouse, "REQUIREMENTS", requirements)
     _wheel(
         wheelhouse / "sample_pkg-1.2.3-py3-none-any.whl",
-        "Metadata-Version: 2.3\\nName: sample-pkg\\nVersion: 1.2.3\\n\\n",
+        "Metadata-Version: 2.3\nName: sample-pkg\nVersion: 1.2.3\n\n",
     )
     qrce_wheelhouse.seal(wheelhouse)
 
