@@ -345,7 +345,7 @@ Current PR #91 head remains `6412976464a4075ea2e1c342d4c9814ebd938161`.
 - Supply Chain Security run `46197950000`: dependency review and pinned test/runtime audits succeeded; pip-audit reported no known vulnerabilities.
 - Offline Specialist Workstation run `46197949987`: success.
 - QRCE Offline Workstation run `46197950044`: all three jobs succeeded. Local policy **34 passed, 4 skipped, 1 warning**; Windows packaging **52 passed, 1 warning**; Linux packaging **52 passed, 1 warning**. Both platform builds generated CycloneDX SBOMs and SHA-256 distribution manifests and verified the unsigned inventories.
-- Synthetic Imaging run `46197949983`: MONAI metrics, public-documents and synthetic-imaging jobs succeeded; OHIF research build remained in progress at this checkpoint.
+- Synthetic Imaging run `46197949983`: all four jobs succeeded — MONAI metrics, public-documents, OHIF research build, and synthetic-imaging. All seven PR #91 workflow runs are green on exact head `6412976464a4075ea2e1c342d4c9814ebd938161`.
 
 ### Downloaded artifact and manifest verification
 
