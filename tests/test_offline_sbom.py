@@ -4,6 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import sys
 import zipfile
 
@@ -236,3 +238,39 @@ def test_rejects_sbom_output_outside_package_root(tmp_path, monkeypatch):
             target="win-x64" if sys.platform == "win32" else "linux-x64",
             source_commit="a" * 40,
         )
+
+
+def test_packaged_sbom_cli_imports_sibling_wheelhouse_module(tmp_path, monkeypatch):
+    package_root = tmp_path / "package"
+    wheelhouse = package_root / "wheelhouse"
+    requirements = package_root / "deploy" / "offline" / "requirements.txt"
+    wheelhouse.mkdir(parents=True)
+    requirements.parent.mkdir(parents=True)
+    requirements.write_text("sample-pkg==1.2.3\\n", encoding="utf-8")
+    monkeypatch.setattr(qrce_wheelhouse, "REQUIREMENTS", requirements)
+    _wheel(
+        wheelhouse / "sample_pkg-1.2.3-py3-none-any.whl",
+        "Metadata-Version: 2.3\\nName: sample-pkg\\nVersion: 1.2.3\\n\\n",
+    )
+    qrce_wheelhouse.seal(wheelhouse)
+
+    scripts_dir = package_root / "scripts"
+    scripts_dir.mkdir()
+    shutil.copy2(Path(sbom.__file__), scripts_dir / "generate_offline_sbom.py")
+    shutil.copy2(Path(qrce_wheelhouse.__file__), scripts_dir / "qrce_wheelhouse.py")
+    target = "win-x64" if sys.platform == "win32" else "linux-x64"
+    command = [
+        sys.executable,
+        str(scripts_dir / "generate_offline_sbom.py"),
+        "--wheelhouse", str(wheelhouse),
+        "--output", str(package_root / "SBOM.cdx.json"),
+        "--package-name", "TMRDS-QRCE-Offline-Workstation",
+        "--version", "research-preview",
+        "--target", target,
+        "--source-commit", "a" * 40,
+    ]
+    result = subprocess.run(command, cwd=package_root, capture_output=True, text=True, check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert '"status": "sbom_created"' in result.stdout
+    assert (package_root / "SBOM.cdx.json").is_file()
