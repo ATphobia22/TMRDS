@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import sys
 import zipfile
 
 import pytest
@@ -40,7 +41,7 @@ def _generate(package_root: Path, wheelhouse: Path, output_name: str = "SBOM.cdx
         output=package_root / output_name,
         package_name="TMRDS-QRCE-Offline-Workstation",
         version="research-preview",
-        target="linux-x64",
+        target="win-x64" if sys.platform == "win32" else "linux-x64",
         source_commit="a" * 40,
     )
 
@@ -160,5 +161,5 @@ def test_rejects_invalid_source_commit_and_target(tmp_path, monkeypatch):
         sbom.generate_sbom(
             wheelhouse=wheelhouse, output=package_root / "bad-commit.json",
             package_name="TMRDS", version="research-preview",
-            target="linux-x64", source_commit="not-a-commit",
+            target="win-x64" if sys.platform == "win32" else "linux-x64", source_commit="not-a-commit",
         )
