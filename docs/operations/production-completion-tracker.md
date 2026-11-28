@@ -282,3 +282,15 @@ Configure main branch ruleset in GitHub settings. The current connector cannot r
 - Repository branch endpoint confirms `main.protected=false`; required status-check enforcement is off. Rulesets endpoint returns `[]`. Branch-protection GET remains HTTP 403 to this integration, and no branch-protection write action is available.
 - A local Git clone attempt could not resolve `github.com` in the execution container. No local test/build run is claimed; hosted GitHub Actions remains the available verification path in this run.
 - No merges, live EHR writes, paid services/hardware jobs, credential changes, PHI transmission, or public releases were performed.
+
+
+## Follow-up verification — 2026-11-28 21:39 UTC
+
+- PR #91 remains at exact head `6d0133340423a63d5245eccc0f18a27c78cbcb6e`.
+- TMRDS CI run `46192422471`: **success**. Docker build, API liveness, focused IBM Quantum adapter/job-ledger tests, and the full non-integration unit suite passed.
+- Security and Interoperability run `46192422472`: **success**.
+- Supply Chain Security run `46192422478`: **success**.
+- QRCE Offline Workstation run `46192422470`: its `local-policy-contract` job passed, including `tests/test_distribution_assembly.py` and `scripts/qrce_offline_workstation.py doctor`. The dependent Windows and Linux packaging jobs were still queued; neither platform artifact is verified yet.
+- CodeQL run `46192422490`: in progress. Synthetic Imaging run `46192422477`: queued.
+- No new package artifact was available at this checkpoint. The earlier Windows artifact remains tied to its older source commit.
+- PR #91 still has no independent review; main protection remains disabled. No merge or public release was performed.
