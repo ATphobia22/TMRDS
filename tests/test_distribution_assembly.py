@@ -80,3 +80,19 @@ def test_assembler_fails_closed_when_required_source_is_missing(tmp_path: Path) 
 
     with pytest.raises(ValueError, match="missing"):
         assemble_distribution(repo, Path("offline-release"))
+
+
+def test_assembler_rejects_symlinked_output_path(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _fixture_repo(repo)
+    real_output = tmp_path / "real-output"
+    real_output.mkdir()
+    output_link = repo / "offline-release"
+    try:
+        output_link.symlink_to(real_output, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Directory symlink creation is unavailable on this runner")
+
+    with pytest.raises(ValueError, match="Symlinked package output"):
+        assemble_distribution(repo, Path("offline-release"))
