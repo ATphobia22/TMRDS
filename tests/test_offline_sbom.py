@@ -86,7 +86,7 @@ def test_rejects_tampered_wheel_before_generating_sbom(tmp_path, monkeypatch):
     wheel = wheelhouse / "sample_pkg-1.2.3-py3-none-any.whl"
     wheel.write_bytes(wheel.read_bytes() + b"tamper")
 
-    with pytest.raises(ValueError, match="integrity"):
+    with pytest.raises(ValueError, match="verification failed"):
         _generate(package_root, wheelhouse)
 
 
