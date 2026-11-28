@@ -1,6 +1,6 @@
 # TMRDS portable offline workstation — actual optional biomedical readers
 
-**Status:** Windows/Python 3.11 x64 **technical research preview**, with an unsigned CI artifact and operator-managed Ed25519 package-signing support. It is NOT a ready-to-use clinical diagnostic product, FDA-cleared device, or complete standalone Windows installer. No current release demonstrates accurate automated MRI/CT interpretation, drug efficacy, gene-editing recommendations, or differential diagnosis.
+**Status:** Windows and Linux x86_64 / Python 3.11 **technical research preview workflows**, with unsigned CI artifacts and operator-managed Ed25519 package-signing support. A platform is supported only after its packaging job succeeds on the exact release candidate. These are portable Python wheelhouse bundles, not standalone installers. TMRDS is NOT a ready-to-use clinical diagnostic product or FDA-cleared device. No current release demonstrates accurate automated MRI/CT interpretation, drug efficacy, gene-editing recommendations, or differential diagnosis.
 
 ## Locally executed open-source components
 
@@ -46,7 +46,7 @@ The existing public https://tmrds-public-evidence-api.onrender.com/ is an anonym
 
 ## Distribution integrity and operator signing
 
-The wheelhouse SHA-256 manifest protects against accidental file changes but is **not a publisher signature**. CI now creates `DISTRIBUTION-MANIFEST.json` over every file in the assembled Windows package and verifies that inventory. The CI artifact remains **unsigned**: no private signing key is stored in GitHub, no signature is created by CI, and no public release is published by this workflow.
+The wheelhouse SHA-256 manifest protects against accidental file changes but is **not a publisher signature**. CI creates `DISTRIBUTION-MANIFEST.json` over every file in each assembled Windows or Linux package and verifies that inventory. The CI artifacts remain **unsigned**: no private signing key is stored in GitHub, no signature is created by CI, and no public release is published by this workflow.
 
 A release operator may sign the completed package on a separately controlled machine with an existing unencrypted Ed25519 PEM private key. Do not put the private key in the repository, CI, package directory, or a patient-data workflow. On POSIX, the signing utility requires owner-only `0600` permissions; on Windows, the operator must enforce an equivalent restrictive NTFS ACL.
 
