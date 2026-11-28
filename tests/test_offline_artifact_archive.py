@@ -64,7 +64,6 @@ def test_rejects_digest_mismatch_before_creating_output(tmp_path: Path) -> None:
     "../escape.txt",
     "/absolute.txt",
     "C:/drive.txt",
-    "folder\\windows.txt",
     "folder//empty-segment.txt",
     "folder/./dot.txt",
     "folder/../parent.txt",
@@ -79,6 +78,14 @@ def test_rejects_unsafe_member_paths_without_writing_outside(tmp_path: Path, mem
 
     assert not output.exists()
     assert not (tmp_path / "escape.txt").exists()
+
+
+
+def test_rejects_backslash_in_member_path() -> None:
+    from scripts.verify_offline_artifact import _safe_archive_path
+
+    with pytest.raises(ArtifactVerificationError, match="path"):
+        _safe_archive_path(r"folder\\windows.txt", 0)
 
 
 def test_rejects_symlink_and_special_file_entries(tmp_path: Path) -> None:
