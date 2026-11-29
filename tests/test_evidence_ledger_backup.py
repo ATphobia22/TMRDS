@@ -232,11 +232,18 @@ def test_backup_and_restore_verify_ledger_bytes_without_temporary_plaintext_file
     assert restored_report["entry_count"] == created["entry_count"]
 
 
-def test_evidence_ledger_verify_bytes_matches_file_verification(tmp_path):
+def test_evidence_ledger_verify_bytes_matches_file_verification(monkeypatch, tmp_path):
     source = tmp_path / "ledger.jsonl"
     ledger = populated_ledger(source)
+    raw = source.read_bytes()
+    expected = ledger.verify()
 
-    assert EvidenceLedger.verify_bytes(source.read_bytes()) == ledger.verify()
+    def reject_path_reads(*_args, **_kwargs):
+        raise AssertionError("byte verification must not read a filesystem path")
+
+    monkeypatch.setattr(Path, "read_bytes", reject_path_reads)
+
+    assert EvidenceLedger.verify_bytes(raw) == expected
 
 
 @pytest.mark.parametrize("payload", [None, "not-bytes", bytearray(b"")])
