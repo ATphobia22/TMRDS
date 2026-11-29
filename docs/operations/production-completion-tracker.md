@@ -1134,3 +1134,55 @@ The main-branch protection read remains HTTP 403 to the connected integration; t
 No publisher private key was created or used. No PHI transfer, live EHR write, paid service, paid quantum hardware job, credential change, or public release publication occurred.
 
 Next gates: independent human reviews; owner-configured and demonstrable main-branch protection; operator-managed Ed25519 signing with out-of-band public-key fingerprint distribution; separate clean-host upgrade/rollback/backup/restore drills; and independent privacy/security and intended-use/clinical-safety assessment before any clinical promotion.
+
+
+### Stable-handle package inventory and hard-link rejection — 2026-11-29
+
+A further review of PR #91's Ed25519 distribution inventory found a time-of-check/time-of-use gap: the inventory checked a pathname for symlinks, obtained its size, then reopened the pathname for hashing. A concurrent replacement between those operations could make the inventory hash bytes reached through a different path. Hard-linked package files also allowed an out-of-tree alias to mutate package bytes after inventory creation.
+
+#### Test-first evidence
+
+- Test-only commit: 5fb62dc686a45515d18483efe08afff420965589.
+- Added test_inventory_rejects_symlink_swap_between_metadata_check_and_open and POSIX-only test_inventory_rejects_hard_linked_package_files.
+- Expected red evidence: TMRDS CI run 46253185692, Security and Interoperability run 46253185702, and QRCE Offline Workstation run 46253185672 failed on the two new cases with DID NOT RAISE DistributionError. The Windows packaging job also failed the symlink-swap case. Existing workflow security, supply-chain and offline-specialist jobs passed.
+- This confirmed the prior pathname-based inventory accepted both the injected replacement and a hard-linked package file.
+
+#### Implementation and correction sequence
+
+- Initial descriptor-relative implementation: 050e6041b156dff0bb2c9b830c648735dc4230c4.
+- Corrected source-string escaping in the path and SHA validators: 80d4584302c2ec8e9b79d961362de450286e5ea8.
+- Captured descriptor-relative capability flags before tests monkeypatch os.stat; the first implementation run showed that monkeypatching changed membership in os.supports_dir_fd, causing a false fail-closed result: 10e6bcb59404af08af7ca4c1377926f04a876cd6.
+- Operator documentation and final exact PR #91 head: 83701b28228b00ead56840cf98121f5486a52b21.
+
+POSIX inventory now uses os.fwalk directory descriptors, O_NOFOLLOW, regular-file checks, single-link enforcement, descriptor-relative opens, and before/after fstat identity/metadata comparisons. It rechecks the directory entry after hashing and fails closed if the required descriptor-relative primitives are unavailable. The Windows path rejects visible symlinks/reparse points and hard links, and compares path metadata with opened-handle and post-read metadata. Windows ACLs are not inspected programmatically; operators must restrict the package directory to the release operator and trusted administrators. Same-UID, root and privileged-administrator mutation remains outside the protection claim.
+
+#### Exact-head verification — 83701b28228b00ead56840cf98121f5486a52b21
+
+All seven PR-triggered workflows completed successfully, with **15/15 GitHub check-runs successful**:
+
+- TMRDS CI run **46253727855**: **689 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**. Focused IBM adapter/job-ledger tests: **23 passed, 19 subtests passed**. Docker build and API liveness passed.
+- Security and Interoperability run **46253727783**: **689 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**.
+- CodeQL run **46253727915**: Python and GitHub Actions analyses succeeded.
+- Supply Chain Security run **46253727735**: dependency review and locked dependency audit succeeded.
+- Offline Specialist Workstation run **46253727703**: success.
+- QRCE Offline Workstation Real Integrations run **46253727765**: local policy **101 passed, 4 skipped, 1 warning**; Linux packaging **121 passed, 1 warning**; Windows packaging **116 passed, 5 skipped, 1 warning**. Both offline installation verification steps and package assemblies succeeded.
+- Synthetic Imaging Tools run **46253727785**: public-document, synthetic-imaging, MONAI metrics and OHIF research-build jobs all succeeded.
+
+Warnings are the existing pytest/Starlette configuration/deprecation warnings; no check failed.
+
+#### New exact-head artifacts — downloaded and independently inspected
+
+- Linux x86_64 / Python 3.11: artifact **15307156050**, **64,122,498 bytes**, SHA-256 **f7f24bcf7d6fa261518ecdc37d83a0c9a4a60b40dcf3442a5d6b4f0e463a2560**, expires **2026-12-06T10:44:31Z**. [Artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46253727765/artifacts/15307156050)
+- Windows x64 / Python 3.11: artifact **15306654815**, **54,493,056 bytes**, SHA-256 **26e84366039abb5b08a1e0b459c482c18bcffc99105aa6313ee431a573a5d14c**, expires **2026-12-06T10:45:19Z**. [Artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46253727765/artifacts/15306654815)
+
+Both artifacts were downloaded into the execution container. Independently recomputed SHA-256 values matched GitHub artifact metadata; ZIP CRC checks passed; each ZIP contains **50 entries**. Each package manifest lists **49 files**; all 49 sizes and SHA-256 values matched extracted bytes. Each CycloneDX SBOM contains **9 wheel components**, and all nine actual wheel hashes matched the SBOM. Both manifests identify exact source commit 83701b28228b00ead56840cf98121f5486a52b21, correct platform target, and research-only claims. Neither package contains a publisher signature; both remain unsigned CI research-preview wheelhouses, not standalone installers or authenticated public releases.
+
+#### Current integration and remaining gates
+
+Main remains **47739aa5f66c78b5f8a857aa365bebcf6c29bcad**. PRs **#86–#91** remain open and unmerged. PR #91 has 15/15 successful exact-head checks. PRs #87, #88, #89 and #90 each retain 13/13 successful checks at their recorded heads. PR #86's preceding tracker head 62c690b087eeb02afdbd213028fe9cfbb9978125 had **13/13 successful** checks before this update. No independent review submissions are recorded for any of the six PRs.
+
+The main branch-protection endpoint remains HTTP 403 to the connected integration; repository rulesets remain an empty collection. No merge or protection bypass was attempted.
+
+No private signing key was created or used. No PHI transfer, live EHR write, paid service, paid quantum hardware job, credential change, or public release publication occurred.
+
+Next gates remain: independent human reviews; owner-configured and demonstrable main-branch protection; operator-managed Ed25519 signing with an independently distributed public-key fingerprint; clean-host upgrade/rollback/backup/restore drills; and independent privacy/security plus intended-use/clinical-safety assessments.
