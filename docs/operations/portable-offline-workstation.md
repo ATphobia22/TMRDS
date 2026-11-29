@@ -128,6 +128,8 @@ python scripts/verify_offline_artifact.py C:\path\to\downloaded-artifact.zip `
 
 The verifier rejects a digest mismatch, malformed ZIP, path traversal, absolute/drive paths, Windows-forbidden filename characters, symlinks, special filesystem entries, duplicate or case-colliding paths, file/directory collisions, encrypted members, unsupported compression, CRC failures, excessive member/file counts, oversized members or total expansion, and excessive compression ratios. It writes files into a new destination and refuses to overwrite an existing directory. Resource limits are conservative defaults in the script.
 
+The verifier first copies the opened archive into a private temporary snapshot while computing SHA-256, then validates and extracts only that snapshot. It rechecks the snapshot digest before publishing the completed directory. This prevents a process that can modify the original download during verification from changing the bytes after the digest check but before ZIP member reads. The temporary snapshot is removed on success or failure; allow temporary disk space up to the configured maximum archive size. This is a local file-consistency control, not publisher authentication or protection against a compromised verifier/runtime.
+
 A successful result means only that the downloaded ZIP matched the independently retrieved GitHub artifact digest and was safely extracted. The digest is an integrity check, **not a publisher signature**. After extraction, inspect the package's research-only manifest. For a future signed package, verify its Ed25519 signature against a separately trusted public-key fingerprint before installing any wheel:
 
 ```powershell
