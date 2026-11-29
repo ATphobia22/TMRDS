@@ -37,7 +37,8 @@ class EvidenceLedger:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._thread_lock = threading.RLock()
 
-    def content_hash(self, payload: Dict[str, Any]) -> str:
+    @staticmethod
+    def content_hash(payload: Dict[str, Any]) -> str:
         """Hash canonical JSON, rejecting NaN/Infinity and non-JSON objects."""
         if not isinstance(payload, dict):
             raise ValueError("ledger record must be a JSON object")
@@ -95,71 +96,87 @@ class EvidenceLedger:
                 yield
 
     def _read_verified(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-        if not self.path.exists():
-            entries: list[dict[str, Any]] = []
-        else:
-            raw = self.path.read_bytes()
-            if raw and not raw.endswith(b"\n"):
-                raise LedgerIntegrityError("ledger has an incomplete final line")
+        """Read the current file and verify the captured bytes with the shared parser."""
+        raw = self.path.read_bytes() if self.path.exists() else b""
+        return self._parse_verified_bytes(raw)
+
+    @classmethod
+    def verify_bytes(cls, raw: bytes) -> Dict[str, Any]:
+        """Verify an immutable ledger snapshot without filesystem or temporary-file I/O."""
+        _, report = cls._parse_verified_bytes(raw)
+        return report
+
+    @classmethod
+    def _parse_verified_bytes(
+        cls, raw: bytes
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """Parse and verify exact JSONL bytes using the canonical v1/v2 rules."""
+        if not isinstance(raw, bytes):
+            raise LedgerIntegrityError("ledger snapshot must be bytes")
+        if raw and not raw.endswith(b"\\n"):
+            raise LedgerIntegrityError("ledger has an incomplete final line")
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise LedgerIntegrityError("ledger is not valid UTF-8") from exc
+
+        entries: list[dict[str, Any]] = []
+        legacy_count = 0
+        chain_count = 0
+        for line_number, line in enumerate(text.splitlines(), start=1):
+            if not line.strip():
+                raise LedgerIntegrityError(f"ledger contains an empty line at {line_number}")
             try:
-                text = raw.decode("utf-8")
-            except UnicodeDecodeError as exc:
-                raise LedgerIntegrityError("ledger is not valid UTF-8") from exc
+                entry = json.loads(line, parse_constant=_reject_json_constant)
+            except (json.JSONDecodeError, ValueError) as exc:
+                raise LedgerIntegrityError(f"ledger JSON is invalid at line {line_number}") from exc
+            if not isinstance(entry, dict):
+                raise LedgerIntegrityError(f"ledger entry is not an object at line {line_number}")
 
-            entries = []
-            legacy_count = 0
-            chain_count = 0
-            for line_number, line in enumerate(text.splitlines(), start=1):
-                if not line.strip():
-                    raise LedgerIntegrityError(f"ledger contains an empty line at {line_number}")
-                try:
-                    entry = json.loads(line, parse_constant=_reject_json_constant)
-                except (json.JSONDecodeError, ValueError) as exc:
-                    raise LedgerIntegrityError(f"ledger JSON is invalid at line {line_number}") from exc
-                if not isinstance(entry, dict):
-                    raise LedgerIntegrityError(f"ledger entry is not an object at line {line_number}")
+            stored_hash = entry.get("content_hash")
+            if not isinstance(stored_hash, str) or len(stored_hash) != 64:
+                raise LedgerIntegrityError(f"ledger hash is missing or malformed at line {line_number}")
+            try:
+                int(stored_hash, 16)
+            except ValueError as exc:
+                raise LedgerIntegrityError(f"ledger hash is not hexadecimal at line {line_number}") from exc
 
-                stored_hash = entry.get("content_hash")
-                if not isinstance(stored_hash, str) or len(stored_hash) != 64:
-                    raise LedgerIntegrityError(f"ledger hash is missing or malformed at line {line_number}")
-                try:
-                    int(stored_hash, 16)
-                except ValueError as exc:
-                    raise LedgerIntegrityError(f"ledger hash is not hexadecimal at line {line_number}") from exc
-
-                schema_version = entry.get("schema_version", 1)
-                unhashed = {key: value for key, value in entry.items() if key != "content_hash"}
-                if schema_version == 1 and type(schema_version) is int:
-                    if chain_count:
-                        raise LedgerIntegrityError(
-                            f"legacy v1 entry appears after v2 chain at line {line_number}"
-                        )
-                    expected_hash = self._legacy_content_hash(unhashed)
-                    legacy_count += 1
-                elif schema_version == CURRENT_SCHEMA_VERSION and type(schema_version) is int:
-                    previous_hash = entry.get("previous_hash")
-                    expected_previous = entries[-1]["content_hash"] if entries else GENESIS_HASH
-                    if previous_hash != expected_previous:
-                        raise LedgerIntegrityError(
-                            f"previous_hash mismatch at line {line_number}"
-                        )
-                    try:
-                        expected_hash = self.content_hash(unhashed)
-                    except ValueError as exc:
-                        raise LedgerIntegrityError(
-                            f"ledger entry is not canonical JSON at line {line_number}"
-                        ) from exc
-                    chain_count += 1
-                else:
+            schema_version = entry.get("schema_version", 1)
+            unhashed = {key: value for key, value in entry.items() if key != "content_hash"}
+            if schema_version == 1 and type(schema_version) is int:
+                if chain_count:
                     raise LedgerIntegrityError(
-                        f"unsupported ledger schema version at line {line_number}"
+                        f"legacy v1 entry appears after v2 chain at line {line_number}"
                     )
+                expected_hash = cls._legacy_content_hash(unhashed)
+                legacy_count += 1
+            elif schema_version == CURRENT_SCHEMA_VERSION and type(schema_version) is int:
+                previous_hash = entry.get("previous_hash")
+                expected_previous = entries[-1]["content_hash"] if entries else GENESIS_HASH
+                if previous_hash != expected_previous:
+                    raise LedgerIntegrityError(
+                        f"previous_hash mismatch at line {line_number}"
+                    )
+                try:
+                    expected_hash = cls.content_hash(unhashed)
+                except ValueError as exc:
+                    raise LedgerIntegrityError(
+                        f"ledger entry is not canonical JSON at line {line_number}"
+                    ) from exc
+                chain_count += 1
+            else:
+                raise LedgerIntegrityError(
+                    f"unsupported ledger schema version at line {line_number}"
+                )
 
-                if stored_hash.casefold() != expected_hash:
-                    raise LedgerIntegrityError(f"content hash mismatch at line {line_number}")
-                entries.append(entry)
+            if stored_hash.casefold() != expected_hash:
+                raise LedgerIntegrityError(f"content hash mismatch at line {line_number}")
+            entries.append(entry)
 
-        legacy_count = sum(1 for entry in entries if "schema_version" not in entry or entry.get("schema_version") == 1)
+        legacy_count = sum(
+            1 for entry in entries
+            if "schema_version" not in entry or entry.get("schema_version") == 1
+        )
         chain_count = len(entries) - legacy_count
         report = {
             "valid": True,
