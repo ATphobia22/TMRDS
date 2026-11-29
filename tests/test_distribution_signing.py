@@ -17,6 +17,7 @@ from scripts.distribution_signing import (
     sign_manifest,
     verify_distribution,
     verify_manifest,
+    _read_key,
 )
 
 
@@ -265,3 +266,31 @@ def test_inventory_rejects_hard_linked_package_files(tmp_path: Path) -> None:
     os.link(outside, root / "linked.txt")
     with pytest.raises(DistributionError, match="hard link"):
         _create(root)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX O_NOFOLLOW symlink semantics required")
+def test_key_reader_rejects_symlink_swap_after_lstat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A key path replaced after lstat must not be followed during the read."""
+    key_path = tmp_path / "release-public.pem"
+    outside = tmp_path / "outside.pem"
+    key_path.write_bytes(b"trusted public key placeholder\\n")
+    outside.write_bytes(b"attacker-controlled external bytes\\n")
+    original_lstat = Path.lstat
+    swapped = False
+
+    def replace_after_lstat(path: Path, *args, **kwargs):
+        nonlocal swapped
+        result = original_lstat(path, *args, **kwargs)
+        if path == key_path and not swapped:
+            key_path.unlink()
+            key_path.symlink_to(outside)
+            swapped = True
+        return result
+
+    monkeypatch.setattr(Path, "lstat", replace_after_lstat)
+    with pytest.raises(DistributionError, match="unsafe|cannot be read|no-follow"):
+        _read_key(key_path, private=False)
+    assert swapped
+    assert key_path.is_symlink()
