@@ -33,10 +33,10 @@ def _digest(path: Path) -> str:
 
 def test_verifies_out_of_band_digest_and_extracts_regular_files(tmp_path: Path) -> None:
     archive = _archive(tmp_path / "artifact.zip", [
-        ("README.md", b"research-only\\n", stat.S_IFREG | 0o644),
+        ("README.md", b"research-only\n", stat.S_IFREG | 0o644),
         ("wheelhouse/example.whl", b"synthetic wheel bytes", stat.S_IFREG | 0o644),
         ("scripts/", b"", stat.S_IFDIR | 0o755),
-        ("scripts/run.py", b"print('local')\\n", stat.S_IFREG | 0o755),
+        ("scripts/run.py", b"print('local')\n", stat.S_IFREG | 0o755),
     ])
     output = tmp_path / "extracted"
 
@@ -44,9 +44,9 @@ def test_verifies_out_of_band_digest_and_extracts_regular_files(tmp_path: Path) 
 
     assert result["status"] == "artifact_sha256_verified_and_extracted"
     assert result["file_count"] == 3
-    assert (output / "README.md").read_bytes() == b"research-only\\n"
+    assert (output / "README.md").read_bytes() == b"research-only\n"
     assert (output / "wheelhouse/example.whl").read_bytes() == b"synthetic wheel bytes"
-    assert (output / "scripts/run.py").read_bytes() == b"print('local')\\n"
+    assert (output / "scripts/run.py").read_bytes() == b"print('local')\n"
     assert not (tmp_path / "escape.txt").exists()
 
 
@@ -67,7 +67,7 @@ def test_rejects_digest_mismatch_before_creating_output(tmp_path: Path) -> None:
     "folder//empty-segment.txt",
     "folder/./dot.txt",
     "folder/../parent.txt",
-    "folder/e\\u0301.txt",
+    "folder/e\u0301.txt",
 ])
 def test_rejects_unsafe_member_paths_without_writing_outside(tmp_path: Path, member: str) -> None:
     archive = _archive(tmp_path / "artifact.zip", [(member, b"bad", None)])
