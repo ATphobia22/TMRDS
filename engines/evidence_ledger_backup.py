@@ -12,7 +12,6 @@ import os
 from pathlib import Path
 import secrets
 import stat
-import tempfile
 from typing import Any
 
 from cryptography.hazmat.primitives import hashes
@@ -306,31 +305,9 @@ def _write_new(value: str | os.PathLike[str], payload: bytes, label: str) -> tup
 
 
 def _verify_ledger_bytes(payload: bytes) -> dict[str, Any]:
-    """Verify the exact captured bytes using the repository's canonical ledger verifier."""
+    """Verify the exact captured bytes in memory; never stage plaintext on disk."""
     try:
-        with tempfile.TemporaryDirectory(prefix="tmrds-ledger-verify-") as directory:
-            ledger_path = Path(directory) / "snapshot.jsonl"
-            descriptor = os.open(
-                str(ledger_path),
-                os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0),
-                0o600,
-            )
-            try:
-                _write_all(descriptor, payload)
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
-
-            # Pre-create a private sidecar so EvidenceLedger's OS lock does not
-            # create a broader-permission file under a permissive process umask.
-            lock_path = ledger_path.with_name(ledger_path.name + ".lock")
-            lock_fd = os.open(
-                str(lock_path),
-                os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0),
-                0o600,
-            )
-            os.close(lock_fd)
-            return EvidenceLedger(str(ledger_path)).verify()
+        return EvidenceLedger.verify_bytes(payload)
     except Exception:
         raise EvidenceLedgerBackupError("Ledger integrity verification failed") from None
 
