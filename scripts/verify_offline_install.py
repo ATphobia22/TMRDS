@@ -19,12 +19,13 @@ import venv
 from pathlib import Path
 from typing import Any
 
-try:
+SIGNATURE_NAME = "DISTRIBUTION-MANIFEST.sig.json"
+
+if __package__:
     from . import qrce_wheelhouse
-    from .distribution_signing import SIGNATURE_NAME, DistributionError, verify_distribution, verify_manifest
-except ImportError:
+else:
     import qrce_wheelhouse
-    from distribution_signing import SIGNATURE_NAME, DistributionError, verify_distribution, verify_manifest
+
 
 
 class OfflineInstallError(RuntimeError):
@@ -41,6 +42,19 @@ def _validate_runtime_target(target: str) -> None:
         raise OfflineInstallError("Package target does not match the current operating system")
 
 
+def _load_distribution_signing():
+    try:
+        if __package__:
+            from . import distribution_signing
+        else:
+            import distribution_signing
+    except ImportError:
+        raise OfflineInstallError(
+            "Trusted source Python requires cryptography before package verification"
+        ) from None
+    return distribution_signing
+
+
 def _verify_package_trust(
     root: Path,
     *,
@@ -54,12 +68,14 @@ def _verify_package_trust(
             raise OfflineInstallError("Signed package requires a trusted public key and out-of-band fingerprint")
         if allow_unsigned_preview:
             raise OfflineInstallError("Unsigned-preview override is invalid for a signed package")
-        return verify_distribution(root, public_key, expected_fingerprint), True
+        signing = _load_distribution_signing()
+        return signing.verify_distribution(root, public_key, expected_fingerprint), True
     if public_key is not None or expected_fingerprint is not None:
         raise OfflineInstallError("Public key and fingerprint supplied for an unsigned package")
     if not allow_unsigned_preview:
         raise OfflineInstallError("Unsigned package refused; explicit preview opt-in is required")
-    return verify_manifest(root), False
+    signing = _load_distribution_signing()
+    return signing.verify_manifest(root), False
 
 
 def _validate_package_provenance(
@@ -346,7 +362,7 @@ def verify_and_smoke(
             root, allow_unsigned_preview=allow_unsigned_preview,
             public_key=public_key, expected_fingerprint=expected_public_key_sha256,
         )
-    except (DistributionError, OSError, ValueError):
+    except (OSError, ValueError):
         raise OfflineInstallError("Package inventory or publisher-signature verification failed") from None
     try:
         manifest = json.loads((root / "DISTRIBUTION-MANIFEST.json").read_text(encoding="utf-8"))
@@ -497,7 +513,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(json.dumps(report, sort_keys=True, indent=2))
         return 0
-    except (DistributionError, OfflineInstallError, OSError, ValueError) as error:
+    except (OfflineInstallError, OSError, ValueError) as error:
         print("Offline installation verification refused: " + str(error), file=sys.stderr)
         return 2
 
