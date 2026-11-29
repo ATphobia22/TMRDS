@@ -1232,3 +1232,28 @@ Each archive has 50 entries (49 inventoried package files plus the manifest). Th
 Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`. PRs #86–#91 remain open and unmerged; no independent reviews have been submitted. Main reports `protected=false`; repository rulesets are empty. No merge or protection bypass was attempted. PR #91's new documentation head `a661259d6c4ead37b2be8dc3eba7899ccde779e2` must pass its own exact-head checks before it is marked verified.
 
 Both packages remain unsigned CI research-preview wheelhouses, not publisher-authenticated releases or standalone installers. No private key was created or used; no PHI transfer, live EHR write, paid service/hardware job, credential change, or public release publication occurred. Remaining gates: independent human reviews, owner-configured main protection, operator-controlled Ed25519 signing with out-of-band fingerprint distribution, clean-host upgrade/rollback/backup/restore drills, and independent privacy/security and intended-use/clinical-safety assessment.
+
+
+### Final documentation-head verification and rebuilt artifacts — 2026-11-29 11:56 UTC
+
+PR #91 documentation commit `a661259d6c4ead37b2be8dc3eba7899ccde779e2` completed all **15/15 exact-head check-runs**. The operator guide now documents checked-descriptor key reads, POSIX no-follow behavior, file-identity/metadata checks, private-key hard-link/permission revalidation, and the Windows ACL/same-user limitations.
+
+Workflow results on the exact documentation head:
+- TMRDS CI `46259032450`: **690 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**; focused IBM adapter/job-ledger tests **23 passed, 19 subtests passed**; Docker/API liveness passed.
+- Security and Interoperability `46259032423`: **690 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**.
+- CodeQL `46259032400`: Python and GitHub Actions analyses passed.
+- Supply Chain Security `46259032516`: dependency review and locked dependency audit passed.
+- Offline Specialist Workstation `46259032394`: passed.
+- QRCE Offline Workstation Real Integrations `46259032422`: local policy **101 passed, 4 skipped**; Linux packaging **122 passed**; Windows packaging **116 passed, 6 skipped**. Both Python 3.11 no-index installation and synthetic-reader checks returned `offline_install_verified_unsigned_preview`.
+- Synthetic Imaging Tools `46259032437`: synthetic imaging, public documents, MONAI metrics, and OHIF research build all passed.
+
+#### Final exact-head distribution artifacts — source `a661259d6c4ead37b2be8dc3eba7899ccde779e2`
+
+Both newly built artifacts were downloaded into the execution environment. Their computed SHA-256 values matched GitHub artifact metadata; ZIP CRC checks passed; each archive has 50 entries; each manifest contains 49 files and every size/hash matched the extracted bytes; each CycloneDX SBOM contains nine wheel components. The packaged verifier returned `inventory_verified_not_signed` on both packages.
+
+- Linux x86_64 / Python 3.11: artifact **15309665383**, **64,123,032 bytes**, SHA-256 **cd1d155dddebdaf68b4f35b69d058c59316d901bde0ab5fa3e86a33e5da605ad**, expires **2026-12-06T11:49:20Z**. [Artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46259032422/artifacts/15309665383)
+- Windows x64 / Python 3.11: artifact **15308543233**, **54,493,585 bytes**, SHA-256 **77db9d471c9110593ab21963ad2a65f2def39e2ec710c4cd9f67dbd00a224e5e**, expires **2026-12-06T11:49:46Z**. [Artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46259032422/artifacts/15308543233)
+
+Both manifests identify the exact documentation source commit `a661259d6c4ead37b2be8dc3eba7899ccde779e2`, correct platform target, and research-only declarations. These remain unsigned CI research-preview wheelhouses, not publisher-authenticated releases or standalone installers. No private key was created or used.
+
+The prior tracker head `3f9e41b702cb52dc3fcbeced01502081e4169580` passed **13/13** checks, including its OHIF research build. This appended checkpoint is a new tracker commit and must complete its own exact-head checks before it is called verified.
