@@ -1186,3 +1186,49 @@ The main branch-protection endpoint remains HTTP 403 to the connected integratio
 No private signing key was created or used. No PHI transfer, live EHR write, paid service, paid quantum hardware job, credential change, or public release publication occurred.
 
 Next gates remain: independent human reviews; owner-configured and demonstrable main-branch protection; operator-managed Ed25519 signing with an independently distributed public-key fingerprint; clean-host upgrade/rollback/backup/restore drills; and independent privacy/security plus intended-use/clinical-safety assessments.
+
+
+### Key-file pathname replacement hardening — 2026-11-29 11:48 UTC
+
+#### Finding and test-first evidence
+
+A review of PR #91's operator-managed Ed25519 key reader found a time-of-check/time-of-use gap: the code checked the key pathname and its permissions, then used `Path.read_bytes()`, reopening the path. A concurrent replacement after metadata inspection could make the read follow a symlink or observe a different file. The new POSIX regression swaps the key pathname for a symlink immediately after `lstat` returns.
+
+- Test-only commit: `625c1c0f38476c72be1ae19086576b8e7f06ca5a`.
+- Expected red evidence: Security and Interoperability run `46258477389`, job `141332470394`; **1 failed, 689 passed, 28 skipped, 16 deselected, 58 subtests passed**. The test failed with DID NOT RAISE, confirming the old reader followed the replacement.
+- Initial implementation: `325986aeec3739e8f1ba63753c7e5b2b62de9190`. The injected symlink was rejected; the first test run exposed only an overly narrow expected-error regex. Corrected matcher commit: `4429dab3c79ae89f97a028087930b0ac08892586`.
+
+#### Implementation
+
+`_read_key` now reads through one checked file descriptor. It performs an initial `lstat`, rejects symlinks/reparse points and non-regular files, applies size and private-key link-count/permission checks, opens with `O_NOFOLLOW` where available, compares opened-handle identity/metadata, reads at most `MAX_KEY_BYTES`, checks descriptor metadata after reading, and rechecks that the pathname still identifies the same file. Private-key link-count and POSIX owner-only permission checks are repeated against the opened handle. The operator guide records that Windows ACL enforcement remains an operator responsibility and that same-user/privileged-administrator interference is outside the protection claim.
+
+- Implementation commit: `325986aeec3739e8f1ba63753c7e5b2b62de9190`.
+- Test assertion correction: `4429dab3c79ae89f97a028087930b0ac08892586`.
+- Operator documentation commit: `a661259d6c4ead37b2be8dc3eba7899ccde779e2` (new PR #91 head; its own fresh CI is running at this checkpoint).
+
+#### Exact-head verification — `4429dab3c79ae89f97a028087930b0ac08892586`
+
+All seven PR-triggered workflows completed successfully with **15/15 check-runs successful**:
+
+- TMRDS CI `46258665320`: **690 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**. Focused IBM adapter/job-ledger tests: **23 passed, 19 subtests passed**. Docker build/API liveness passed.
+- Security and Interoperability `46258665301`: **690 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**.
+- CodeQL `46258665378`: Python and GitHub Actions analyses succeeded.
+- Supply Chain Security `46258665297`: dependency review and locked dependency audit succeeded.
+- Offline Specialist Workstation `46258665298`: success.
+- QRCE Offline Workstation Real Integrations `46258665330`: local policy **122 passed, 1 warning**; Linux packaging **122 passed, 1 warning**; Windows packaging **116 passed, 6 skipped, 1 warning**. Both no-index installation and synthetic-reader smoke tests returned `offline_install_verified_unsigned_preview`.
+- Synthetic Imaging Tools `46258665322`: synthetic imaging, public documents, MONAI metrics and OHIF research build all succeeded.
+
+#### New artifacts at exact source head `4429dab3c79ae89f97a028087930b0ac08892586`
+
+Both GitHub Actions artifacts were downloaded into the execution environment and independently inspected. SHA-256 values matched GitHub artifact metadata; ZIP CRC checks passed; all 49 manifest entries and their file sizes/hashes matched extracted bytes; each CycloneDX SBOM contained nine wheel components.
+
+- Linux x86_64 / Python 3.11: artifact **15309630451**, **64,122,831 bytes**, SHA-256 **e4a95523779046e89ce70cc9abf9b640bdc3c1527df5baa5e63ae2207dd7fdc4**. [Artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46258665330/artifacts/15309630451)
+- Windows x64 / Python 3.11: artifact **15308852416**, **54,493,386 bytes**, SHA-256 **52d11b35c6726c09c475d7ab2c8a94962da26ad19908f6c1095dec8dc690b0ab**. [Artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46258665330/artifacts/15308852416)
+
+Each archive has 50 entries (49 inventoried package files plus the manifest). The extracted package CLI returned `inventory_verified_not_signed` on both packages. An independent local Python 3.13.5 descriptor-race exercise against the packaged Linux verifier rejected the injected symlink swap. This local exercise is not a Python 3.11 clean-host installation; hosted Windows/Linux Python 3.11 jobs are the platform installation evidence.
+
+#### Integration and release gates
+
+Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`. PRs #86–#91 remain open and unmerged; no independent reviews have been submitted. Main reports `protected=false`; repository rulesets are empty. No merge or protection bypass was attempted. PR #91's new documentation head `a661259d6c4ead37b2be8dc3eba7899ccde779e2` must pass its own exact-head checks before it is marked verified.
+
+Both packages remain unsigned CI research-preview wheelhouses, not publisher-authenticated releases or standalone installers. No private key was created or used; no PHI transfer, live EHR write, paid service/hardware job, credential change, or public release publication occurred. Remaining gates: independent human reviews, owner-configured main protection, operator-controlled Ed25519 signing with out-of-band fingerprint distribution, clean-host upgrade/rollback/backup/restore drills, and independent privacy/security and intended-use/clinical-safety assessment.
