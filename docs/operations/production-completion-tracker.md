@@ -446,3 +446,90 @@ Each archive verified to `artifact_sha256_verified_and_extracted`, with 49 ZIP e
 3. After integration, perform a clean-host install from the Windows/Linux artifact using the out-of-band ZIP digest and operator-controlled Ed25519 key/fingerprint; do not use the package's own unverified crypto wheel as the trust bootstrap.
 4. Keep macOS/ARM64 unsupported until a matching runner, wheel profile and clean-host test are implemented.
 5. Continue with the next uncovered release gate only; avoid duplicate distribution/signing work while PR #91 is open.
+
+
+## Latest engineering run — 2026-11-29 — Windows archive device-name hardening
+
+### Repository state
+
+- Repository: `ATphobia22/TMRDS`, default branch `main`.
+- Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`; no merge or main-branch write occurred.
+- PR #91 remains open, non-draft, mergeable, and based on the unchanged main SHA. Exact PR head: `aff0d76c274fae9fd45b5d95ce573ad84cf815b8`.
+- PRs #86–#91 remain open. Review submissions remain empty; no independent approval was found.
+- Main branch-protection read returned HTTP 403 to the connected integration; repository rulesets endpoint returned an empty list. Issue #28 remains open for owner/admin action.
+
+### New bounded implementation
+
+PR #91 adds Windows reserved-device-name rejection to `scripts/verify_offline_artifact.py` and a dedicated regression suite at `tests/test_windows_reserved_device_paths.py`.
+
+The ZIP path validator now rejects reserved DOS device aliases in any path component, including:
+- Microsoft-documented `COM¹`, `COM²`, `COM³`, `LPT¹`, `LPT²`, and `LPT³`, in addition to the numbered COM/LPT names already blocked.
+- `CONIN$` and `CONOUT$` as additional conservative console-device aliases.
+- Case variants and names followed by an extension.
+
+The 12-case synthetic regression suite is included in the local policy contract and both Windows and Linux packaging test commands. Microsoft’s Win32 naming guidance explicitly reserves the superscript COM/LPT forms and says extensions do not make reserved device basenames safe: https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file
+
+Implementation sequence on PR #91:
+- Test-first commit: `b6ee5f7bcafff8b6078bb0bb7ea4fa324bba9725`.
+- Device-name implementation: `79eebf6d181a5cf4cbf7a3239b81a1bb30e19bc5`.
+- Follow-up source-escaping correction preserving the digest regex, NUL check, and single-backslash check: `7e1dd844a45f0850afe6decbee3791f928bd6c54`.
+- Windows/Linux/local-policy workflow integration: `aff0d76c274fae9fd45b5d95ce573ad84cf815b8`.
+
+A focused local Python exercise of the path rule passed all 12 aliases and the digest/NUL/backslash regression assertions. This is not a substitute for the full repository test suite; hosted CI below is the platform evidence.
+
+### Exact-head hosted verification — PR #91
+
+Exact head: `aff0d76c274fae9fd45b5d95ce573ad84cf815b8`.
+
+At tracker update time, six of seven PR-triggered workflows had completed successfully; Synthetic Imaging Tools remained in progress only because its OHIF research build was still running:
+
+| Workflow | Run ID | Status at snapshot |
+|---|---:|---|
+| TMRDS CI | `46207736878` | Success |
+| Security and Interoperability | `46207736864` | Success |
+| CodeQL | `46207737061` | Success |
+| Supply Chain Security | `46207736909` | Success |
+| Offline Specialist Workstation | `46207736831` | Success |
+| QRCE Offline Workstation | `46207736907` | Success |
+| Synthetic Imaging Tools | `46207736921` | OHIF research build in progress; other three jobs successful |
+
+- TMRDS CI: **650 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**. Docker build/API liveness and focused IBM adapter/job-ledger tests passed.
+- Local offline policy contract: **64 passed, 4 skipped, 1 warning**.
+- Windows packaging test set: **82 passed, 1 warning**.
+- Linux packaging test set: **82 passed, 1 warning**.
+- Security/Interoperability, CodeQL Python/Actions analyses, dependency review and locked dependency audit completed successfully.
+- The remaining OHIF job had completed static imaging export and research-mode installation; frozen Yarn dependency installation was still in progress. No OHIF build success is claimed at this snapshot.
+
+### New exact-head Windows/Linux artifacts
+
+Both artifacts were downloaded from GitHub Actions into the execution environment and independently inspected outside the packaging jobs.
+
+| Platform | Artifact ID | Size | ZIP SHA-256 | Expiry |
+|---|---:|---:|---|---|
+| Linux x86_64 | `15288482453` | 64,111,433 bytes | `a2d3bbe0085e646c084f639345121b6f7860645a0085ab2fdd16bea22b97d331` | 2026-12-06 00:44:28 UTC |
+| Windows x64 | `15288502363` | 54,481,949 bytes | `39cd337c50067730967bc181eaa351da6e11ae552fb2b2bc434e075090710204` | 2026-12-06 00:44:31 UTC |
+
+Independent checks:
+- Computed archive SHA-256 matched the GitHub Actions artifact digest for both ZIPs.
+- ZIP CRC validation succeeded; each archive contained 49 entries.
+- Each package manifest contained 48 file records; every extracted file size and SHA-256 matched its record, with no unexpected package files.
+- Each CycloneDX 1.6 SBOM contained 9 wheel components; all wheel hashes matched both the wheelhouse manifest and the actual wheel bytes.
+- Both manifests identify source commit `aff0d76c274fae9fd45b5d95ce573ad84cf815b8` and the correct platform target.
+- Research-only claims remain explicit: clinical validation false, clinical efficacy false, quantum advantage false.
+- No publisher signature is present. Both remain `manifest_created_not_signed` research-preview artifacts, not public signed releases or standalone executables.
+
+### Merge and release gates
+
+- No PR was merged. PR #91 still has no independent review submission.
+- Main remains unchanged and required branch protection is not demonstrated. Keep issue #28 open until an owner/admin configures and verifies required reviews/checks, stale-approval dismissal, resolved conversations, and force-push/deletion restrictions.
+- Publisher signing still requires an operator-controlled Ed25519 private key and independently distributed trusted public-key fingerprint. No signing key was created, changed, or used.
+- macOS/ARM64 packaging, clean-host installation/restore validation, and independent privacy/security/clinical-safety review remain outstanding.
+- No PHI, live EHR writes, paid quantum jobs/services, credential changes, or public release publication occurred.
+
+### Next actionable tasks
+
+1. Finish the OHIF research build and record the final result on exact head `aff0d76c274fae9fd45b5d95ce573ad84cf815b8`.
+2. Obtain independent reviews and owner-configured main branch protections before any merge.
+3. Add clean-host artifact-download and offline-install validation after the current distribution PR is reviewed; keep the trusted ZIP digest and publisher signature as separate verification layers.
+4. Keep macOS/ARM64 unsupported until matching wheel profiles and clean-host tests exist.
+5. Continue with one uncovered release gate at a time; do not duplicate the existing signing/SBOM/ZIP-verifier work.
