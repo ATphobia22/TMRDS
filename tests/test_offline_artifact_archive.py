@@ -264,7 +264,7 @@ def test_rejects_oversized_central_directory_before_zip_parser(
 def test_accepts_eocd_signature_bytes_inside_archive_comment(tmp_path: Path) -> None:
     archive = _archive(tmp_path / "comment.zip", [("README.md", b"safe", None)])
     with zipfile.ZipFile(archive, "a") as bundle:
-        bundle.comment = b"comment contains PK\\x05\\x06 bytes but is not an EOCD"
+        bundle.comment = b"comment contains PK\x05\x06 bytes but is not an EOCD"
     output = tmp_path / "comment-out"
 
     result = verify_and_extract_artifact(archive, _digest(archive), output)
@@ -280,9 +280,9 @@ def test_rejects_zip64_eocd_sentinel_before_zip_parser(
 
     archive = _archive(tmp_path / "zip64-sentinel.zip", [("file.txt", b"safe", None)])
     raw = bytearray(archive.read_bytes())
-    eocd = raw.rfind(b"PK\\x05\\x06")
+    eocd = raw.rfind(b"PK\x05\x06")
     assert eocd >= 0
-    raw[eocd + 10 : eocd + 12] = b"\\xff\\xff"
+    raw[eocd + 10 : eocd + 12] = b"\xff\xff"
     archive.write_bytes(raw)
     digest = _digest(archive)
     parser_called = False
