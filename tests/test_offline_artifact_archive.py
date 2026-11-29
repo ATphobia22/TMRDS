@@ -365,3 +365,29 @@ def test_underreported_eocd_count_cannot_bypass_pre_parser_entry_limit(
             archive, digest, tmp_path / "underreported-limit-out", max_files=1
         )
     assert parser_called is False
+
+def test_rejects_zip64_extra_field_before_zip_parser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bounded classic-ZIP verifier rejects ZIP64 entry metadata, not only EOCD sentinels."""
+    import struct
+
+    from scripts import verify_offline_artifact as verifier
+
+    archive = tmp_path / "zip64-extra.zip"
+    info = zipfile.ZipInfo("file.txt")
+    info.extra = struct.pack("<HHQ", 0x0001, 8, 0)
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as bundle:
+        bundle.writestr(info, b"safe")
+    digest = _digest(archive)
+    parser_called = False
+
+    def forbidden_zip_parser(*args, **kwargs):
+        nonlocal parser_called
+        parser_called = True
+        raise AssertionError("ZIP parser must not load ZIP64 entry metadata")
+
+    monkeypatch.setattr(verifier.zipfile, "ZipFile", forbidden_zip_parser)
+    with pytest.raises(ArtifactVerificationError, match="ZIP64"):
+        verify_and_extract_artifact(archive, digest, tmp_path / "zip64-extra-out")
+    assert parser_called is False
