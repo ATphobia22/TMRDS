@@ -616,3 +616,47 @@ No PHI, live EHR writes, paid quantum jobs/services, credential changes or publi
 3. Perform a separate clean-OS offline installation, upgrade/rollback, backup and restoration drill on supported Windows/Linux hosts.
 4. Add macOS/ARM64 only if that platform is explicitly supported and receives its own pinned wheelhouse, packaging and clean-host verification.
 5. Continue one uncovered release gate at a time; do not duplicate the now-tested Windows/Linux offline-install and SBOM work.
+
+
+## Offline-install network-guard hardening — 2026-11-29
+
+### Scope and implementation
+
+PR #91 adds test-first hardening to the offline-install verifier's Python-level network guard. The prior bootstrap blocked TCP `connect`/DNS `getaddrinfo` but left UDP `sendto` and direct resolver functions callable. The new bootstrap blocks socket `connect`, `connect_ex`, `bind`, `listen`, `accept`, `send`, `sendall`, `sendto`, `sendfile`, and `sendmsg` where available, plus `getaddrinfo`, `gethostbyname`, `gethostbyname_ex`, `gethostbyaddr`, `getnameinfo`, and `getfqdn`.
+
+- Test-first commit: `4d1a81c35ccf44e1bf5ad109da53b126e3ea1b49`.
+- Initial implementation commit: `9d1f1ed23ee9cd92a744ca214a457b4d3b13572f`.
+- Bootstrap newline correction/final code head: `9eaa256eb3d183669c95e57ec50d99a92d07f905`.
+- Final source change is limited to `scripts/verify_offline_install.py` and `tests/test_offline_install_verification.py` relative to the previous verified head `eabe9f1ced5adc6d86cfa05822c659ffeaef7182`.
+- The guard is a Python API regression barrier only. It is not an OS firewall and does not prevent native extensions or direct syscalls; deployment still requires host-level network isolation where a strict offline boundary is required.
+
+### Exact-head verification — 2026-11-29
+
+PR #91 exact head: `9eaa256eb3d183669c95e57ec50d99a92d07f905`.
+
+All **15/15 GitHub check-runs** completed successfully:
+
+- TMRDS CI run `46216712774`: **658 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**; focused IBM adapter/job-ledger tests **23 passed, 19 subtests passed**; Docker image build and API liveness passed.
+- Security and Interoperability `46216712768`: success.
+- CodeQL `46216712766`: Python and GitHub Actions analyses succeeded.
+- Supply Chain Security `46216712799`: dependency review and both locked dependency audits succeeded.
+- Offline Specialist Workstation `46216712763`: success.
+- QRCE Offline Workstation `46216712765`: local policy **72 passed, 4 skipped, 1 warning**; Linux packaging **90 passed, 1 warning**; Windows packaging **90 passed, 1 warning**. Both clean-install reports returned `offline_install_verified_unsigned_preview` with nine verified wheels.
+- Synthetic Imaging Tools `46216712816`: synthetic imaging, public documents, MONAI metrics and OHIF research build succeeded. OHIF emitted dependency-peer and bundle-size warnings; browser rendering was not tested.
+
+### New artifacts — downloaded and independently inspected
+
+| Platform | Artifact ID | Size | SHA-256 | Expires |
+|---|---:|---:|---|---|
+| Linux x86_64 | `15292485221` | 64,118,903 bytes | `3d7b2111113a63d613fed94cb5b26bb645ca58578e6bda717babf9d6e1ca63ed` | 2026-12-06 02:39:14 UTC |
+| Windows x64 | `15291354430` | 54,489,444 bytes | `930ca82fa1ea730dfd55d054d0bacdaa1dd06041be1c834be6b87e1487d0b8ce` | 2026-12-06 02:39:43 UTC |
+
+Both ZIPs were downloaded and checked independently. Their SHA-256 values match GitHub artifact metadata; ZIP CRC, safe-path/type/collision checks, all **49** package-manifest file sizes/hashes, and all **9** SBOM wheel hashes passed. Each archive contains 50 entries: 49 inventoried package files plus the top-level manifest. Both manifest targets and source commit match the build. No signature file is present; both artifacts are unsigned research previews, not publisher-authenticated releases.
+
+### Integration and safety status
+
+- Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`.
+- PR #91 remains open, unmerged, and without an independent review submission.
+- PR #86 tracker head before this update: `f792133860070a6c2418fc4685a01cf980e741b5`; its new checks must finish before this tracker checkpoint is considered CI-verified.
+- Repository rulesets endpoint returns an empty list; branch-protection GET returns HTTP 403 to the connected integration. Repo metadata reports admin permission, but the connector exposes no branch-protection write action. Owner/admin configuration and a demonstrated failing-check block remain outstanding.
+- No publisher private key was created or used; no public release was published. No PHI, live EHR writes, paid services, or paid quantum hardware jobs were used.
