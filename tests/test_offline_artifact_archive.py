@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import stat
 import warnings
 import zipfile
@@ -391,3 +392,36 @@ def test_rejects_zip64_extra_field_before_zip_parser(
     with pytest.raises(ArtifactVerificationError, match="ZIP64"):
         verify_and_extract_artifact(archive, digest, tmp_path / "zip64-extra-out")
     assert parser_called is False
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX directory permission semantics")
+@pytest.mark.parametrize("mode", [0o770, 0o777])
+def test_rejects_group_or_world_writable_non_sticky_output_parent(
+    tmp_path: Path, mode: int
+) -> None:
+    """Do not stage verified files beneath a shared writable directory without sticky protection."""
+    archive = _archive(tmp_path / "artifact.zip", [("file.txt", b"content", None)])
+    parent = tmp_path / "unsafe-parent"
+    parent.mkdir()
+    parent.chmod(mode)
+    try:
+        with pytest.raises(ArtifactVerificationError, match="group/world-writable"):
+            verify_and_extract_artifact(archive, _digest(archive), parent / "extracted")
+        assert not (parent / "extracted").exists()
+    finally:
+        parent.chmod(0o700)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX directory permission semantics")
+def test_allows_sticky_shared_output_parent(tmp_path: Path) -> None:
+    """A sticky shared directory protects entries owned by the extracting user."""
+    archive = _archive(tmp_path / "artifact.zip", [("file.txt", b"content", None)])
+    parent = tmp_path / "sticky-parent"
+    parent.mkdir()
+    parent.chmod(0o1777)
+    try:
+        result = verify_and_extract_artifact(archive, _digest(archive), parent / "extracted")
+        assert result["status"] == "artifact_sha256_verified_and_extracted"
+        assert (parent / "extracted" / "file.txt").read_bytes() == b"content"
+    finally:
+        parent.chmod(0o700)
