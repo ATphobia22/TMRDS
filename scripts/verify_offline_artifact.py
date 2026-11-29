@@ -433,6 +433,56 @@ def _publish_staging_directory(staging: Path, target: Path) -> None:
         ) from exc
 
 
+
+def _validate_output_parent_security(parent: Path) -> None:
+    """Reject POSIX output paths replaceable by an unrelated local UID.
+
+    The output parent and every ancestor are inspected before creating the
+    snapshot or staging directory. Shared writable directories are accepted
+    only with sticky-bit protection and a root/current-user owner. Windows ACLs
+    are not introspected here; operators must use a parent ACL restricted to
+    the intended account.
+    """
+    if os.name != "posix":
+        return
+
+    trusted_uids = {0, os.geteuid()}
+    current = parent
+    while True:
+        try:
+            metadata = current.stat()
+        except OSError as exc:
+            raise ArtifactVerificationError(
+                "output parent or ancestor could not be inspected safely"
+            ) from exc
+        if not stat.S_ISDIR(metadata.st_mode):
+            raise ArtifactVerificationError(
+                "output parent or ancestor is not a directory"
+            )
+
+        writable_by_group_or_world = bool(
+            metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        )
+        sticky = bool(metadata.st_mode & stat.S_ISVTX)
+        trusted_owner = metadata.st_uid in trusted_uids
+
+        if writable_by_group_or_world and not sticky:
+            raise ArtifactVerificationError(
+                "output parent or ancestor is group/world-writable without sticky protection"
+            )
+        if writable_by_group_or_world and sticky and not trusted_owner:
+            raise ArtifactVerificationError(
+                "output parent or ancestor is sticky-writable but owned by an untrusted uid"
+            )
+        if not trusted_owner and metadata.st_mode & stat.S_IWUSR:
+            raise ArtifactVerificationError(
+                "output parent or ancestor is owner-writable by an untrusted uid"
+            )
+
+        if current.parent == current:
+            break
+        current = current.parent
+
 def verify_and_extract_artifact(
     archive_path: Path,
     expected_sha256: str,
