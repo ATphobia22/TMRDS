@@ -39,6 +39,8 @@ MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
 MAX_TOTAL_BYTES = 8 * 1024 * 1024 * 1024
 MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 MAX_KEY_BYTES = 16 * 1024
+_HAS_DIRFD_OPEN = os.open in os.supports_dir_fd
+_HAS_DIRFD_STAT = os.stat in os.supports_dir_fd
 
 
 class DistributionError(ValueError):
@@ -124,8 +126,8 @@ def _inventory_posix(root: Path) -> list[dict[str, Any]]:
     if (
         not hasattr(os, "fwalk")
         or not hasattr(os, "O_NOFOLLOW")
-        or os.open not in os.supports_dir_fd
-        or os.stat not in os.supports_dir_fd
+        or not _HAS_DIRFD_OPEN
+        or not _HAS_DIRFD_STAT
     ):
         raise DistributionError("descriptor-relative no-follow inventory is unavailable")
 
