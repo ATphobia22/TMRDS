@@ -12,6 +12,7 @@ import hmac
 import json
 import sys
 from pathlib import Path
+import warnings
 
 if __package__ in {None, ""}:
     # Support direct execution from a source checkout and python -m execution.
@@ -40,7 +41,13 @@ def _parser() -> argparse.ArgumentParser:
 
 def _prompt(prompt: str) -> str:
     try:
-        return getpass.getpass(prompt)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            return getpass.getpass(prompt)
+    except getpass.GetPassWarning:
+        raise EvidenceLedgerBackupError(
+            "A terminal with passphrase echo disabled is required"
+        ) from None
     except (EOFError, KeyboardInterrupt):
         raise EvidenceLedgerBackupError("Passphrase input was cancelled") from None
 
