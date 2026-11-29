@@ -27,6 +27,7 @@ from typing import Any
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _DRIVE_PREFIX = re.compile(r"^[A-Za-z]:")
+_WINDOWS_FORBIDDEN = frozenset('<>"|?*')
 _WINDOWS_RESERVED = {
     "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
     *(f"COM{i}" for i in range(1, 10)),
@@ -104,6 +105,10 @@ def _safe_archive_path(name: str, mode: int) -> tuple[tuple[str, ...], bool]:
     ):
         raise ArtifactVerificationError("ZIP member path contains an unsafe path segment")
     for part in parts:
+        if any(char in _WINDOWS_FORBIDDEN for char in part):
+            raise ArtifactVerificationError(
+                "ZIP member path contains a Windows-invalid filename character"
+            )
         device = part.split(".", 1)[0].upper()
         if device in _WINDOWS_RESERVED:
             raise ArtifactVerificationError("ZIP member path uses a reserved Windows device name")
