@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
+import struct
 import sys
 import tempfile
 import unicodedata
@@ -41,6 +42,7 @@ DEFAULT_MAX_FILES = 20_000
 DEFAULT_MAX_MEMBER_BYTES = 1024 * 1024 * 1024
 DEFAULT_MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
 DEFAULT_MAX_COMPRESSION_RATIO = 1000.0
+DEFAULT_MAX_CENTRAL_DIRECTORY_BYTES = 16 * 1024 * 1024
 
 
 class ArtifactVerificationError(ValueError):
@@ -55,6 +57,96 @@ def _integer_limit(value: int, label: str) -> None:
 def _ratio_limit(value: float) -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
         raise ArtifactVerificationError("maximum compression ratio must be a finite positive number")
+
+
+def _preflight_zip_directory(
+    snapshot: Any,
+    *,
+    max_entries: int,
+    max_central_directory_bytes: int,
+) -> tuple[int, int]:
+    """Bound ZIP metadata before zipfile materializes every ZipInfo object.
+
+    Only single-disk, non-ZIP64 archives with a conventional EOCD are accepted.
+    This is sufficient for the bounded GitHub Actions artifacts and deliberately
+    rejects formats whose entry counts cannot be bounded from the classic EOCD.
+    """
+    snapshot.seek(0, os.SEEK_END)
+    archive_size = snapshot.tell()
+    eocd_size = 22
+    max_comment = 65_535
+    if archive_size < eocd_size:
+        raise ArtifactVerificationError("ZIP end-of-central-directory record is missing")
+
+    tail_size = min(archive_size, eocd_size + max_comment)
+    snapshot.seek(archive_size - tail_size)
+    tail = snapshot.read(tail_size)
+    signature = b"PK\\x05\\x06"
+    position = tail.rfind(signature)
+    fields = None
+    while position >= 0:
+        if position + eocd_size <= len(tail):
+            try:
+                candidate = struct.unpack_from("<4s4H2LH", tail, position)
+            except struct.error:
+                candidate = None
+            if candidate is not None and position + eocd_size + candidate[-1] == len(tail):
+                fields = candidate
+                break
+        position = tail.rfind(signature, 0, position)
+
+    if fields is None:
+        raise ArtifactVerificationError("ZIP end-of-central-directory record is invalid")
+    (
+        _signature,
+        disk_number,
+        central_directory_disk,
+        entries_on_disk,
+        entries_total,
+        central_directory_size,
+        central_directory_offset,
+        _comment_length,
+    ) = fields
+
+    if disk_number != 0 or central_directory_disk != 0 or entries_on_disk != entries_total:
+        raise ArtifactVerificationError("multi-disk ZIP archives are not supported")
+    if (
+        entries_total == 0xFFFF
+        or central_directory_size == 0xFFFFFFFF
+        or central_directory_offset == 0xFFFFFFFF
+    ):
+        raise ArtifactVerificationError(
+            "ZIP64 central directory metadata is not supported by the bounded verifier"
+        )
+    if entries_total == 0:
+        raise ArtifactVerificationError("ZIP archive contains no entries")
+    if entries_total > max_entries:
+        raise ArtifactVerificationError(
+            "ZIP central directory entry count exceeds the configured limit"
+        )
+    if central_directory_size > max_central_directory_bytes:
+        raise ArtifactVerificationError(
+            "ZIP central directory exceeds the configured byte limit"
+        )
+
+    eocd_offset = archive_size - tail_size + position
+    if (
+        central_directory_offset > eocd_offset
+        or central_directory_size > eocd_offset - central_directory_offset
+        or central_directory_size > eocd_offset
+    ):
+        raise ArtifactVerificationError("ZIP central directory bounds are invalid")
+    if central_directory_size < 4:
+        raise ArtifactVerificationError("ZIP central directory is missing")
+
+    # The central directory is immediately before the EOCD (a prepended
+    # self-extracting stub is permitted because the absolute start is derived
+    # from the EOCD and declared central-directory size).
+    snapshot.seek(eocd_offset - central_directory_size)
+    if snapshot.read(4) != b"PK\\x01\\x02":
+        raise ArtifactVerificationError("ZIP central directory signature is invalid")
+    snapshot.seek(0)
+    return entries_total, central_directory_size
 
 
 def _hash_stream(stream: Any, *, maximum: int) -> tuple[str, int]:
@@ -270,6 +362,7 @@ def verify_and_extract_artifact(
     max_member_bytes: int = DEFAULT_MAX_MEMBER_BYTES,
     max_total_bytes: int = DEFAULT_MAX_TOTAL_BYTES,
     max_compression_ratio: float = DEFAULT_MAX_COMPRESSION_RATIO,
+    max_central_directory_bytes: int = DEFAULT_MAX_CENTRAL_DIRECTORY_BYTES,
 ) -> dict[str, Any]:
     """Verify a separately supplied digest, validate ZIP members, then extract safely."""
     if not isinstance(expected_sha256, str) or not _SHA256.fullmatch(expected_sha256.casefold()):
@@ -279,6 +372,7 @@ def verify_and_extract_artifact(
         (max_files, "maximum file count"),
         (max_member_bytes, "maximum member size"),
         (max_total_bytes, "maximum total uncompressed size"),
+        (max_central_directory_bytes, "maximum central directory size"),
     ):
         _integer_limit(value, label)
     _ratio_limit(max_compression_ratio)
@@ -325,8 +419,17 @@ def verify_and_extract_artifact(
                 snapshot.flush()
                 os.fsync(snapshot.fileno())
                 snapshot.seek(0)
+                declared_entries, central_directory_bytes = _preflight_zip_directory(
+                    snapshot,
+                    max_entries=max_files * 2 + 1024,
+                    max_central_directory_bytes=max_central_directory_bytes,
+                )
 
                 with zipfile.ZipFile(snapshot, "r") as bundle:
+                    if len(bundle.infolist()) != declared_entries:
+                        raise ArtifactVerificationError(
+                            "ZIP central directory entry count does not match its EOCD"
+                        )
                     selected, total = _inspect_archive(
                         bundle,
                         max_files=max_files,
@@ -390,6 +493,7 @@ def verify_and_extract_artifact(
         "status": "artifact_sha256_verified_and_extracted",
         "sha256": before_digest,
         "file_count": len(selected),
+        "central_directory_bytes": central_directory_bytes,
         "total_uncompressed_bytes": total,
         "output_directory": target.name,
         "publisher_signature_verified": False,
