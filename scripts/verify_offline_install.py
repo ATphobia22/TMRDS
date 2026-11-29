@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import tempfile
@@ -59,6 +60,21 @@ def _verify_package_trust(
     if not allow_unsigned_preview:
         raise OfflineInstallError("Unsigned package refused; explicit preview opt-in is required")
     return verify_manifest(root), False
+
+
+def _validate_package_provenance(
+    manifest: dict[str, Any],
+    *,
+    target: str,
+    expected_source_commit: str,
+) -> None:
+    if not re.fullmatch(r"[0-9a-f]{40}", expected_source_commit):
+        raise OfflineInstallError("Expected source commit must be a full lowercase Git SHA")
+    package = manifest.get("package")
+    if not isinstance(package, dict) or package.get("target") != target:
+        raise OfflineInstallError("Distribution manifest target does not match the requested platform")
+    if manifest.get("source_commit") != expected_source_commit:
+        raise OfflineInstallError("Distribution manifest source commit does not match the expected commit")
 
 
 def _write_network_guard(directory: Path) -> Path:
@@ -314,6 +330,7 @@ def verify_and_smoke(
     package_root: Path,
     *,
     target: str,
+    expected_source_commit: str,
     allow_unsigned_preview: bool = False,
     public_key: Path | None = None,
     expected_public_key_sha256: str | None = None,
@@ -331,6 +348,13 @@ def verify_and_smoke(
         )
     except (DistributionError, OSError, ValueError):
         raise OfflineInstallError("Package inventory or publisher-signature verification failed") from None
+    try:
+        manifest = json.loads((root / "DISTRIBUTION-MANIFEST.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        raise OfflineInstallError("Distribution manifest could not be read after verification") from None
+    _validate_package_provenance(
+        manifest, target=target, expected_source_commit=expected_source_commit,
+    )
 
     requirements = root / "deploy" / "offline" / "requirements.txt"
     wheelhouse = root / "wheelhouse"
@@ -460,6 +484,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--public-key", type=Path, help="Trusted Ed25519 public key for a signed package")
     parser.add_argument("--expected-public-key-sha256",
                         help="Out-of-band SHA-256 fingerprint for the trusted public key")
+    parser.add_argument("--expected-source-commit", required=True,
+                        help="Exact 40-character source commit recorded in the package manifest")
     args = parser.parse_args(argv)
     try:
         report = verify_and_smoke(
@@ -467,6 +493,7 @@ def main(argv: list[str] | None = None) -> int:
             allow_unsigned_preview=args.allow_unsigned_preview,
             public_key=args.public_key,
             expected_public_key_sha256=args.expected_public_key_sha256,
+            expected_source_commit=args.expected_source_commit,
         )
         print(json.dumps(report, sort_keys=True, indent=2))
         return 0
