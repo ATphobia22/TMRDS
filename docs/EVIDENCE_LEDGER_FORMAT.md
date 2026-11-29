@@ -71,3 +71,30 @@ The engines/evidence_ledger_backup.py module implements a bounded, local-only en
 - Temporary verification uses a private temporary directory and restrictive file creation mode where supported. Host encryption, access control, retention, off-host recovery custody and deletion remain operator responsibilities.
 
 The regression suite in tests/test_evidence_ledger_backup.py uses synthetic ledger entries. It covers v2 and legacy-prefix preservation, empty ledgers, wrong passphrases, ciphertext tampering, corrupt source rejection, overwrite refusal, short passphrases, symlinks, hard links, network paths and parent symlinks. These tests establish software behavior only; they do not establish recovery-point objectives, disaster-recovery readiness, clinical-data backup suitability, or regulatory compliance.
+
+
+## Interactive local recovery CLI
+
+The source-checkout utility `scripts/evidence_ledger_recovery.py` wraps the backup/restore functions without accepting secrets in command-line arguments or environment variables. It uses the terminal's non-echoing `getpass` prompt; backup requires a second confirmation prompt. The command prints a non-secret JSON verification report only.
+
+Create a backup:
+
+```powershell
+py -3.11 scripts/evidence_ledger_recovery.py backup --source .\data\research\evidence_ledger.jsonl --output .\recovery\evidence-ledger.tmrdsbak
+```
+
+Restore to a new file (existing targets are refused):
+
+```powershell
+py -3.11 scripts/evidence_ledger_recovery.py restore --backup .\recovery\evidence-ledger.tmrdsbak --target .\recovery\restored-evidence-ledger.jsonl
+```
+
+On Linux, use `python3.11` in place of `py -3.11`. The CLI requires the project environment to provide the already-pinned `cryptography` dependency. Do not put the passphrase in a shell history, command argument, environment variable, script, CI secret, or log. If the terminal cannot provide a protected prompt, the command fails rather than reading a secret from an unsafe source.
+
+The CLI is source-checkout-only at this checkpoint. It has not yet been added to the portable Windows/Linux wheelhouse allowlist; do not assume the existing offline artifact contains this command or the encrypted-ledger modules.
+
+## Windows recovery regression job
+
+The dedicated workflow `.github/workflows/evidence-ledger-recovery-windows.yml` runs the ledger integrity, encrypted backup/restore, and CLI regression suites on Windows x64 with Python 3.11. It installs the pinned `cryptography==50.0.2` and `pytest==9.2.0` wheels and invokes the CLI help entry point. Symlink tests may be skipped only when the runner cannot create the required link; this is reported by pytest and is not treated as equivalent to a passing symlink test.
+
+These hosted tests establish Windows Python behavior for synthetic operational ledgers. They do not establish NTFS ACL policy, endpoint protection, full workstation backup, recovery-point objectives, or disaster-recovery readiness.
