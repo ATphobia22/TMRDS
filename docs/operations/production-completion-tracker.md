@@ -660,3 +660,53 @@ Both ZIPs were downloaded and checked independently. Their SHA-256 values match 
 - PR #86 tracker head before this update: `f792133860070a6c2418fc4685a01cf980e741b5`; its new checks must finish before this tracker checkpoint is considered CI-verified.
 - Repository rulesets endpoint returns an empty list; branch-protection GET returns HTTP 403 to the connected integration. Repo metadata reports admin permission, but the connector exposes no branch-protection write action. Owner/admin configuration and a demonstrated failing-check block remain outstanding.
 - No publisher private key was created or used; no public release was published. No PHI, live EHR writes, paid services, or paid quantum hardware jobs were used.
+
+
+## Artifact source-commit provenance correction — 2026-11-29
+
+### Defect found in the prior packaging workflow
+
+The Windows/Linux packaging jobs used the default `actions/checkout` ref for `pull_request` events while the SBOM and distribution manifest recorded `github.event.pull_request.head.sha`. GitHub's checkout log for prior QRCE run `46216712765`, Linux job `141202481514`, confirms it checked out `refs/remotes/pull/91/merge` and landed on merge commit `b1a6e7e` (the PR head `9eaa256eb3d183669c95e57ec50d99a92d07f905` merged into main `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`). The previous artifacts therefore carried a source-commit label that did not identify the exact checkout commit. Their archive/file hashes remain useful integrity evidence, but that source-commit label was not exact checkout provenance.
+
+### Test-first correction
+
+- Regression tests added first in commit `ed7ae67a85bb1542aa220b5614ab75e7f9d3daac` (`tests/test_distribution_workflow_provenance.py`).
+- Red evidence: TMRDS CI run `46221611494` and Security/Interoperability run `46221611520` each failed only the two new Windows/Linux source-provenance assertions; the existing non-integration suite reported 658 passed, 28 skipped, 16 deselected, and 58 subtests passed.
+- Implementation commit: `e887c3c4baee5f63f8457e6f0d5f6466099cffd8`.
+- Both packaging jobs now explicitly check out `github.event.pull_request.head.sha || github.sha`, then compare `git rev-parse HEAD` with the same expected SHA before assembling or labeling the package. The regression tests run in the local policy and both platform packaging jobs.
+- This preserves merge-ref testing in the separate PR CI jobs while ensuring the distributable package's recorded source commit identifies the exact tree used by the packaging job.
+
+### Exact-head verification — PR #91
+
+PR #91 head `e887c3c4baee5f63f8457e6f0d5f6466099cffd8`: **15/15 check-runs passed**.
+
+- TMRDS CI `46221686259`: **660 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**; focused IBM adapter/job-ledger tests **23 passed, 19 subtests passed**; Docker build and API liveness passed.
+- Security and Interoperability `46221686169`: success.
+- CodeQL `46221686152`: Python and GitHub Actions analyses succeeded.
+- Supply Chain Security `46221686162`: dependency review and locked dependency audits succeeded.
+- Offline Specialist Workstation `46221686156`: success.
+- QRCE Offline Workstation `46221686159`: local policy contract passed; Linux packaging **92 passed, 1 warning**; Windows packaging **92 passed, 1 warning**. Both platform jobs passed the exact-source checkout assertion. Windows fallback tests reported 6 and 4 tests passed.
+- Synthetic Imaging Tools `46221686154`: synthetic imaging, public documents, MONAI metrics and OHIF research build succeeded.
+- The one platform warning was pytest's standalone-runner `Unknown config option: asyncio_mode`; it did not fail either packaging job.
+
+### New artifacts — downloaded and independently verified
+
+| Platform | Artifact ID | Size | SHA-256 | Expires |
+|---|---:|---:|---|---|
+| Linux x86_64 | `15293464915` | 64,118,904 bytes | `c3a596af8c6e08301578adfd0e6762d2ee9bc003188dd6697fb76c3c0516f73b` | 2026-12-06 03:44:58 UTC |
+| Windows x64 | `15294206880` | 54,489,442 bytes | `1350d8d3d7b46da89a8e1d71969b0906068acc1c1fc74304f4555bb6afbc8a0f` | 2026-12-06 03:45:48 UTC |
+
+- [Linux artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46221686159/artifacts/15293464915)
+- [Windows artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46221686159/artifacts/15294206880)
+
+Both ZIPs were downloaded and checked independently. GitHub artifact digests matched local SHA-256; ZIP CRC passed; all **49** manifest file sizes/hashes matched; all **9** SBOM wheel hashes matched the actual wheel bytes. Each archive has 50 entries (49 inventoried files plus the top-level manifest). Both manifests identify source commit `e887c3c4baee5f63f8457e6f0d5f6466099cffd8` and their correct platform target. Both remain unsigned research previews; no publisher signature was created.
+
+### Integration and remaining gates
+
+- Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`; no merge occurred.
+- PR #91 remains open and has no independent review submission.
+- PR #86 remains open; this tracker update requires its own exact-head CI recheck.
+- Main is currently unprotected (`protected=false`); the rulesets endpoint returned an empty list. Keep issue #28 open for owner/admin configuration and demonstration that failing checks block merges.
+- Publisher signing, independent key-fingerprint distribution, separate clean-OS/offline-host installation and recovery drills, and independent privacy/security/clinical safety assessments remain outstanding.
+
+No PHI, live EHR writes, paid quantum jobs/services, credential changes or public release publication occurred. TMRDS remains research software, not a validated clinical device.
