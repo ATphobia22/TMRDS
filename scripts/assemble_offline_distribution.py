@@ -25,6 +25,7 @@ FILE_MAP: tuple[tuple[str, str], ...] = (
     ("scripts/qrce_offline_workstation.py", "scripts/qrce_offline_workstation.py"),
     ("scripts/qrce_wheelhouse.py", "scripts/qrce_wheelhouse.py"),
     ("scripts/distribution_signing.py", "scripts/distribution_signing.py"),
+    ("scripts/verify_offline_install.py", "scripts/verify_offline_install.py"),
     ("scripts/generate_offline_sbom.py", "scripts/generate_offline_sbom.py"),
     ("scripts/qrce_swarm_local.py", "scripts/qrce_swarm_local.py"),
     ("scripts/run_offline_swarm.py", "scripts/run_offline_swarm.py"),

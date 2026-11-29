@@ -141,3 +141,25 @@ py -3.11 scripts\distribution_signing.py verify C:\path\to\offline-release `
 ```
 
 The current Windows/Linux CI previews remain unsigned. Do not describe a successful ZIP digest check or unsigned inventory check as publisher authentication.
+
+
+## Clean-host offline installation verification
+
+The packaging workflow now runs `scripts/verify_offline_install.py` against the **assembled package**, after its full-file inventory is created and checked. The helper must be obtained from a separate trusted TMRDS source checkout pinned to the expected source commit; do not use an untrusted copy from inside an unsigned archive as the verification bootstrap.
+
+The helper first verifies the package inventory (and, when a signature file is present, requires a separately trusted Ed25519 public key plus its out-of-band SHA-256 fingerprint). Unsigned CI previews are refused unless `--allow-unsigned-preview` is explicitly supplied. It also requires the manifest's platform target and source commit to match explicit command-line values.
+
+It then creates a temporary Python 3.11 virtual environment, verifies the wheelhouse against the packaged pinned requirements, installs with `pip --no-index` from the local wheelhouse only, and runs `pip check`. In that fresh environment it runs workstation diagnostics, RDKit descriptors, the classical Grover statevector simulation, and synthetic DICOM pixel-QC, FASTA, SDF, PDF and FHIR Observation readers. The synthetic fixtures are created inside the temporary directory and are deleted with the temporary environment.
+
+The Python subprocess bootstrap starts with `-S`, installs a socket/DNS deny guard before adding the venv site-packages, and then runs pip and the packaged CLI. This catches accidental Python-level network use during the tested steps; it is **not an operating-system firewall** and does not replace host network isolation or endpoint controls. The report explicitly records whether a publisher signature was verified and never treats an unsigned inventory as publisher authentication.
+
+Example for an unsigned CI research preview, after the ZIP has been independently digest-verified and safely extracted:
+
+```bash
+python trusted-source/scripts/verify_offline_install.py extracted-package \\
+  --target linux-x64 \\
+  --expected-source-commit <40-character-workflow-head-sha> \\
+  --allow-unsigned-preview
+```
+
+For an operator-signed package, omit `--allow-unsigned-preview` and supply both `--public-key` and `--expected-public-key-sha256` from a separately trusted channel. The verifier requires `cryptography` in the trusted source Python environment before it can verify a signature; do not install that bootstrap dependency from the unverified package. A successful smoke test is installation evidence only, not clinical validation or a production deployment approval.
