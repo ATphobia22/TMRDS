@@ -266,7 +266,7 @@ def test_preflight_finds_real_eocd_when_comment_contains_signature(tmp_path: Pat
 
     archive = _archive(tmp_path / "comment.zip", [("README.md", b"safe", None)])
     with zipfile.ZipFile(archive, "a") as bundle:
-        bundle.comment = b"comment contains PK\\x05\\x06 bytes but is not an EOCD"
+        bundle.comment = b"comment contains PK\x05\x06 bytes but is not an EOCD"
 
     with archive.open("rb") as stream:
         entries, central_bytes = verifier._preflight_zip_directory(
@@ -284,9 +284,9 @@ def test_rejects_zip64_eocd_sentinel_before_zip_parser(
 
     archive = _archive(tmp_path / "zip64-sentinel.zip", [("file.txt", b"safe", None)])
     raw = bytearray(archive.read_bytes())
-    eocd = raw.rfind(b"PK\\x05\\x06")
+    eocd = raw.rfind(b"PK\x05\x06")
     assert eocd >= 0
-    raw[eocd + 8 : eocd + 12] = b"\\xff\\xff\\xff\\xff"
+    raw[eocd + 8 : eocd + 12] = b"\xff\xff\xff\xff"
     archive.write_bytes(raw)
     digest = _digest(archive)
     parser_called = False
