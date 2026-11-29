@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install pytest==9.2.0
-      - run: python -m pytest -q tests/test_offline_workstation_adapters.py tests/test_offline_wheelhouse.py tests/test_qrce_swarm_local.py tests/test_distribution_assembly.py tests/test_offline_sbom.py tests/test_offline_artifact_archive.py tests/test_windows_reserved_device_paths.py tests/test_offline_install_verification.py tests/test_distribution_workflow_provenance.py
+      - run: python -m pytest -q tests/test_offline_workstation_adapters.py tests/test_offline_wheelhouse.py tests/test_qrce_swarm_local.py tests/test_distribution_assembly.py tests/test_offline_sbom.py tests/test_offline_artifact_archive.py tests/test_windows_reserved_device_paths.py tests/test_offline_install_verification.py tests/test_distribution_workflow_provenance.py tests/test_offline_artifact_publication.py
       - run: python scripts/qrce_offline_workstation.py doctor
   windows-binary-packaging:
     runs-on: windows-latest
@@ -53,7 +53,7 @@ jobs:
           python -m pip check
           python -m pip install pytest==9.2.0
       - name: Exercise real pydicom MR pixel data, Biopython FASTQ, RDKit SDF, pypdf and distribution safety
-        run: python -m pytest -q tests/test_offline_workstation_adapters.py tests/test_offline_wheelhouse.py tests/test_qrce_swarm_local.py tests/test_distribution_signing.py tests/test_distribution_assembly.py tests/test_offline_sbom.py tests/test_offline_artifact_archive.py tests/test_windows_reserved_device_paths.py tests/test_offline_install_verification.py tests/test_distribution_workflow_provenance.py
+        run: python -m pytest -q tests/test_offline_workstation_adapters.py tests/test_offline_wheelhouse.py tests/test_qrce_swarm_local.py tests/test_distribution_signing.py tests/test_distribution_assembly.py tests/test_offline_sbom.py tests/test_offline_artifact_archive.py tests/test_windows_reserved_device_paths.py tests/test_offline_install_verification.py tests/test_distribution_workflow_provenance.py tests/test_offline_artifact_publication.py
       - name: Verify minimal no-dependency fallback workstation as an independent profile
         shell: pwsh
         run: |
@@ -112,7 +112,7 @@ jobs:
           python -m pip check
           python -m pip install pytest==9.2.0
       - name: Exercise real local readers and distribution safety
-        run: python -m pytest -q tests/test_offline_workstation_adapters.py tests/test_offline_wheelhouse.py tests/test_qrce_swarm_local.py tests/test_distribution_signing.py tests/test_distribution_assembly.py tests/test_offline_sbom.py tests/test_offline_artifact_archive.py tests/test_windows_reserved_device_paths.py tests/test_offline_install_verification.py tests/test_distribution_workflow_provenance.py
+        run: python -m pytest -q tests/test_offline_workstation_adapters.py tests/test_offline_wheelhouse.py tests/test_qrce_swarm_local.py tests/test_distribution_signing.py tests/test_distribution_assembly.py tests/test_offline_sbom.py tests/test_offline_artifact_archive.py tests/test_windows_reserved_device_paths.py tests/test_offline_install_verification.py tests/test_distribution_workflow_provenance.py tests/test_offline_artifact_publication.py
       - name: Verify actual installed versions
         run: python scripts/qrce_offline_workstation.py doctor
       - name: Assemble portable Python 3.11 wheelhouse
