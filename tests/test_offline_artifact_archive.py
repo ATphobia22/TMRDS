@@ -425,3 +425,21 @@ def test_allows_sticky_shared_output_parent(tmp_path: Path) -> None:
         assert (parent / "extracted" / "file.txt").read_bytes() == b"content"
     finally:
         parent.chmod(0o700)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX directory permission semantics")
+def test_rejects_group_writable_ancestor_of_output_parent(tmp_path: Path) -> None:
+    """A private leaf cannot make a replaceable ancestor safe."""
+    archive = _archive(tmp_path / "artifact.zip", [("file.txt", b"content", None)])
+    ancestor = tmp_path / "unsafe-ancestor"
+    ancestor.mkdir()
+    ancestor.chmod(0o770)
+    parent = ancestor / "private-parent"
+    parent.mkdir()
+    parent.chmod(0o700)
+    try:
+        with pytest.raises(ArtifactVerificationError, match="group/world-writable"):
+            verify_and_extract_artifact(archive, _digest(archive), parent / "extracted")
+        assert not (parent / "extracted").exists()
+    finally:
+        ancestor.chmod(0o700)
