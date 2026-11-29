@@ -965,3 +965,10 @@ No merge, PHI transfer, live EHR write, paid service, paid quantum hardware job,
 3. Perform operator-managed Ed25519 signing with a public-key fingerprint distributed through an independent trusted channel.
 4. Continue PR integration only after independent review and exact-head verification.
 5. Complete independent privacy/security and intended-use/clinical-safety assessments before any clinical promotion.
+
+
+### Local artifact-download and host-compatibility addendum — 2026-11-29 07:52 UTC
+
+The two exact-head GitHub artifacts were downloaded into the execution container. Local SHA-256 recomputation matched the GitHub artifact metadata for both ZIPs, and the unzip integrity test reported no archive errors. Independent JSON inspection confirmed 50 entries per archive, 49/49 distribution-manifest file hashes and sizes, nine wheelhouse entries, nine SBOM components, exact source commit 34bc1adea983c80c9e3f81c17444b9247bede3ff, and correct win-x64/linux-x64 target metadata. All wheel hashes matched the wheelhouse manifest.
+
+A separate local Linux installation attempt was started in a new virtual environment with PIP_NO_INDEX=1 and --no-index. The execution container has Python 3.13.5, while these wheelhouses intentionally target CPython 3.11; installation correctly refused because no compatible Biopython 1.88 wheel was present for Python 3.13. This is a host/runtime mismatch, not evidence of a broken Python 3.11 package. The container has no Python 3.11 interpreter and no Docker executable, so a matching local Linux 3.11 host/container drill could not be completed here. GitHub-hosted Linux and Windows Python 3.11 packaging jobs did complete their offline installation and reader tests successfully. A separate physical or otherwise independently provisioned Python 3.11 host remains outstanding.
