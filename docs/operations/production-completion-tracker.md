@@ -1441,3 +1441,60 @@ Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`, with `protected=false`;
 3. Run clean Windows/Linux Python 3.11 offline installation and backup/restore smoke tests; independently download and verify the resulting artifacts before calling them backup-enabled.
 4. Review the backup verifier's temporary plaintext-file roundtrip and consider an in-memory canonical ledger verifier to avoid writing captured ledger bytes to the system temporary directory.
 5. Keep full workstation-state backup, upgrade/rollback, recovery-point objectives, NTFS ACL validation, independent review, protected-main configuration, publisher signing and clinical/privacy promotion gates separate and explicitly incomplete.
+
+
+
+## Latest engineering run — 2026-11-29 16:47 UTC
+
+### PR #89 — eliminate temporary plaintext staging during ledger verification
+
+Exact PR #89 head: `6900314e14fd764c6338a50e1a7eb76f99d65d92`.
+
+The encrypted ledger backup implementation previously wrote the captured plaintext ledger bytes to a private temporary directory solely to invoke `EvidenceLedger.verify()`. Although the temporary directory used restrictive file creation, this introduced an unnecessary second plaintext copy and extra filesystem surface during backup/restore.
+
+Implemented a shared in-memory parser and routed backup/restore verification through it:
+
+- Test-first commit: `5ee8d6f64c9fe9960bdaa7ca6bad98dcaf3bd723`. Added regression contracts requiring backup/restore to succeed while `tempfile.TemporaryDirectory` is prohibited, requiring byte-verifier equivalence with file verification, and rejecting non-bytes input. The test-first commit preceded implementation; no standalone red-phase CI run was captured for that intermediate branch head.
+- Ledger parser refactor: `77fd074aa38db33c6de8a78b28b5c6caecb576ab`.
+- JSONL newline-validation correction: `12e2aafa0dcd1042bcf1ffc77beec761549b44d7`.
+- Backup/restore now uses `EvidenceLedger.verify_bytes()` without temporary plaintext files: `f7e300a82da1ae4bad2caf50b7d35890bdbb8f39`.
+- Strengthened regression to prove byte verification performs no path reads: `c149c6b2f7f32fc4d7d203164ea63a8376d14df0`.
+- Updated `docs/EVIDENCE_LEDGER_FORMAT.md` to describe the in-memory verification contract and removed the prior temporary-directory claim: final head `6900314e14fd764c6338a50e1a7eb76f99d65d92`.
+
+`EvidenceLedger.verify_bytes(raw)` applies the canonical v1/v2 JSONL parser to an immutable `bytes` snapshot. It performs no path reads, directory creation, lock-file creation, or temporary-file I/O. The file-backed `verify()` path reads the file under the existing ledger lock and delegates to the same parser, preserving one canonical validation implementation. Backup and restore still use the bounded checked-descriptor reader/writer and verify the exact captured/restored bytes.
+
+### Exact-head hosted verification — PR #89 head `6900314e14fd764c6338a50e1a7eb76f99d65d92`
+
+All six PR-triggered workflow runs and all 13 workflow jobs completed successfully:
+
+- TMRDS CI run `46285589407`: **626 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**. Focused IBM Quantum adapter/job-ledger tests: **23 passed, 19 subtests passed**. Docker Compose config, Docker image build, API liveness, Python compilation, route/auth inventory, workflow-action permission check and secret-pattern scan passed.
+- Windows evidence-ledger recovery job in the same CI run: **26 passed** on Windows x64 / Python 3.11; CLI help entry point succeeded. The existing pytest-asyncio fixture-loop-scope deprecation warning remains.
+- Security and Interoperability run `46285589403`: success.
+- CodeQL run `46285589408`: Python and GitHub Actions analyses succeeded.
+- Supply Chain Security run `46285589460`: dependency review succeeded; `pip-audit` found no known vulnerabilities in either pinned test or runtime lock. The auditor emitted its advisory that `--no-deps` is supported but full dependency hash pinning is encouraged.
+- QRCE Offline Workstation Real Integrations run `46285589468`: local policy **15 passed, 4 skipped**; Windows wheelhouse packaging **19 passed**. The packaging job's existing pytest configuration emits an unknown `asyncio_mode` warning.
+- Synthetic Imaging Tools run `46285589419`: public-document tests **3 passed**; synthetic imaging **9 passed, 2 skipped**; MONAI metrics **12 passed, 2 skipped**; OHIF research build and research-mode assertion succeeded. OHIF emitted existing peer-dependency and bundle/entrypoint-size warnings; browser rendering was not tested.
+
+The 13 successful jobs are: TMRDS CI (2), Security and Interoperability (1), CodeQL (2), Supply Chain Security (2), QRCE Offline Workstation (2), and Synthetic Imaging Tools (4). No local test execution is claimed; all results are from GitHub Actions on the exact PR head.
+
+### Distribution boundary
+
+The QRCE workflow generated Windows wheelhouse artifact `15319712550` (50,419,049 bytes). This is the existing offline workstation package, not a backup-enabled distribution. PR #89's workflow/assembler does not include the new evidence-ledger modules or recovery CLI in its offline package allowlist; the artifact was not downloaded or independently inspected during this run. Do not claim that offline users can run the recovery CLI from the current wheelhouse.
+
+PR #91's Ed25519 distribution branch remains separate at exact head `f9963e1a46948d7cf1d2920cf7e03b624e02734b`. Integrating PR #89's ledger modules/CLI into that package requires an explicit branch integration, dependency closure, package inventory/SBOM coverage, and clean Windows/Linux offline backup/restore tests. This remains the next distribution task.
+
+### Current repository and merge gate
+
+- Main: `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`.
+- PR #89: `6900314e14fd764c6338a50e1a7eb76f99d65d92`, six workflow runs / 13 jobs successful.
+- PR #91: `f9963e1a46948d7cf1d2920cf7e03b624e02734b`, previously verified seven workflow runs; unsigned Windows/Linux wheelhouse previews only.
+- PR #86 tracker prior head: `1aaf12cec95d4d0f9d2abd48b2a57b9cbf499199`; this appended tracker update requires its own exact-head checks.
+- PRs #86–#91 remain open. No independent PR review submissions were found. Main remains unprotected; the repository rulesets collection is empty and the connected integration's branch-protection read is unavailable. No merge or protection bypass was attempted.
+
+### Next bounded actions
+
+1. Integrate the evidence-ledger source, backup module, and interactive CLI into the PR #91 Windows/Linux package allowlist without silently merging unrelated PRs.
+2. Include the exact cryptography dependency in the sealed wheelhouse and verify all new source files, tests, and runtime dependencies in the package manifest/SBOM.
+3. Add clean Windows/Linux no-index install and synthetic backup/restore smoke tests to the package workflow; download and independently inspect both resulting artifacts.
+4. Continue full workstation backup/restore and upgrade/rollback as separate versioned features; the current backup remains operational-ledger-only.
+5. Obtain independent reviews and administrator-configured main branch protections before any merge or release.
