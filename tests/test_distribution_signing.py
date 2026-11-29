@@ -1,4 +1,4 @@
-"""Synthetic tests for reproducible, pinned Ed25519 distribution verification."""
+""""Synthetic tests for reproducible, pinned Ed25519 distribution verification."""
 from __future__ import annotations
 
 import hashlib
@@ -222,3 +222,46 @@ def test_signature_envelope_rejects_unrecognized_claim_fields(tmp_path: Path):
     path.write_text(json.dumps(envelope), encoding="utf-8")
     with pytest.raises(DistributionError, match="signature envelope"):
         verify_distribution(root, public_path, fingerprint)
+
+
+def test_inventory_rejects_symlink_swap_between_metadata_check_and_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A path replaced after lstat must not be followed while inventorying."""
+    root = _package(tmp_path)
+    target = root / "README.md"
+    outside = tmp_path / "outside.txt"
+    outside.write_text("external data with same length\n", encoding="utf-8")
+    original_stat = os.stat
+    swapped = False
+
+    def replace_after_nofollow_stat(path, *args, **kwargs):
+        nonlocal swapped
+        result = original_stat(path, *args, **kwargs)
+        is_nofollow = kwargs.get("follow_symlinks") is False
+        matches_target = (
+            path == "README.md"
+            or (isinstance(path, (str, os.PathLike)) and Path(path) == target)
+        )
+        if not swapped and is_nofollow and matches_target:
+            target.unlink()
+            target.symlink_to(outside)
+            swapped = True
+        return result
+
+    monkeypatch.setattr(os, "stat", replace_after_nofollow_stat)
+    with pytest.raises(DistributionError, match="symlink|changed|regular|opened"):
+        _create(root)
+    assert swapped
+    assert target.is_symlink()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX hard-link semantics required")
+def test_inventory_rejects_hard_linked_package_files(tmp_path: Path) -> None:
+    """Hard links allow an out-of-tree alias to mutate bytes after signing."""
+    root = _package(tmp_path)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("shared bytes\n", encoding="utf-8")
+    os.link(outside, root / "linked.txt")
+    with pytest.raises(DistributionError, match="hard link"):
+        _create(root)
