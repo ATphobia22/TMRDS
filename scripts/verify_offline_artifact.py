@@ -59,17 +59,94 @@ def _ratio_limit(value: float) -> None:
         raise ArtifactVerificationError("maximum compression ratio must be a finite positive number")
 
 
+_CENTRAL_DIRECTORY_HEADER = struct.Struct("<4s6H3L5H2L")
+
+
+def _scan_central_directory(
+    data: bytes,
+    *,
+    expected_entries: int,
+    max_entries: int,
+) -> int:
+    """Count and bound classic central-directory records without creating ZipInfo objects."""
+    offset = 0
+    entries = 0
+    data_size = len(data)
+    header_size = _CENTRAL_DIRECTORY_HEADER.size
+
+    while offset < data_size:
+        if data_size - offset < header_size:
+            raise ArtifactVerificationError("ZIP central directory record is truncated")
+        fields = _CENTRAL_DIRECTORY_HEADER.unpack_from(data, offset)
+        if fields[0] != b"PK\\x01\\x02":
+            raise ArtifactVerificationError("ZIP central directory record signature is invalid")
+
+        compressed_size = fields[8]
+        uncompressed_size = fields[9]
+        filename_length = fields[10]
+        extra_length = fields[11]
+        comment_length = fields[12]
+        disk_start = fields[13]
+        local_header_offset = fields[16]
+
+        record_size = header_size + filename_length + extra_length + comment_length
+        if record_size > data_size - offset:
+            raise ArtifactVerificationError("ZIP central directory record exceeds its declared bounds")
+        if disk_start != 0:
+            raise ArtifactVerificationError("multi-disk ZIP entry metadata is not supported")
+        if (
+            compressed_size == 0xFFFFFFFF
+            or uncompressed_size == 0xFFFFFFFF
+            or local_header_offset == 0xFFFFFFFF
+        ):
+            raise ArtifactVerificationError(
+                "ZIP64 central directory entry metadata is not supported by the bounded verifier"
+            )
+
+        extra_start = offset + header_size + filename_length
+        extra_end = extra_start + extra_length
+        cursor = extra_start
+        while cursor < extra_end:
+            if extra_end - cursor < 4:
+                raise ArtifactVerificationError("ZIP central directory extra field is truncated")
+            field_id, field_size = struct.unpack_from("<HH", data, cursor)
+            cursor += 4
+            if field_size > extra_end - cursor:
+                raise ArtifactVerificationError("ZIP central directory extra field exceeds its bounds")
+            if field_id == 0x0001:
+                raise ArtifactVerificationError(
+                    "ZIP64 central directory extra fields are not supported by the bounded verifier"
+                )
+            cursor += field_size
+
+        entries += 1
+        if entries > max_entries:
+            raise ArtifactVerificationError(
+                "ZIP central directory entry count exceeds the configured limit"
+            )
+        offset += record_size
+
+    if entries != expected_entries:
+        raise ArtifactVerificationError(
+            "ZIP central directory entry count does not match its EOCD"
+        )
+    if entries == 0:
+        raise ArtifactVerificationError("ZIP central directory contains no entries")
+    return entries
+
+
 def _preflight_zip_directory(
     snapshot: Any,
     *,
     max_entries: int,
     max_central_directory_bytes: int,
 ) -> tuple[int, int]:
-    """Bound ZIP metadata before zipfile materializes every ZipInfo object.
+    """Bound and count ZIP central-directory records before zipfile materializes ZipInfo objects.
 
-    Only single-disk, non-ZIP64 archives with a conventional EOCD are accepted.
-    This is sufficient for the bounded GitHub Actions artifacts and deliberately
-    rejects formats whose entry counts cannot be bounded from the classic EOCD.
+    Only single-disk, non-ZIP64 archives with conventional central-directory
+    records and an EOCD are accepted. The byte limit bounds the raw scan and the
+    record-count limit is checked against the records themselves, not merely the
+    untrusted EOCD count.
     """
     snapshot.seek(0, os.SEEK_END)
     archive_size = snapshot.tell()
@@ -81,7 +158,7 @@ def _preflight_zip_directory(
     tail_size = min(archive_size, eocd_size + max_comment)
     snapshot.seek(archive_size - tail_size)
     tail = snapshot.read(tail_size)
-    signature = b"PK\x05\x06"
+    signature = b"PK\\x05\\x06"
     position = tail.rfind(signature)
     fields = None
     while position >= 0:
@@ -137,18 +214,21 @@ def _preflight_zip_directory(
         or central_directory_size > eocd_offset
     ):
         raise ArtifactVerificationError("ZIP central directory bounds are invalid")
-    if central_directory_size < 4:
+    if central_directory_size < _CENTRAL_DIRECTORY_HEADER.size:
         raise ArtifactVerificationError("ZIP central directory is missing")
 
-    # The central directory is immediately before the EOCD (a prepended
-    # self-extracting stub is permitted because the absolute start is derived
-    # from the EOCD and declared central-directory size).
-    snapshot.seek(eocd_offset - central_directory_size)
-    if snapshot.read(4) != b"PK\x01\x02":
-        raise ArtifactVerificationError("ZIP central directory signature is invalid")
+    central_directory_start = eocd_offset - central_directory_size
+    snapshot.seek(central_directory_start)
+    central_directory = snapshot.read(central_directory_size)
+    if len(central_directory) != central_directory_size:
+        raise ArtifactVerificationError("ZIP central directory is truncated")
+    actual_entries = _scan_central_directory(
+        central_directory,
+        expected_entries=entries_total,
+        max_entries=max_entries,
+    )
     snapshot.seek(0)
-    return entries_total, central_directory_size
-
+    return actual_entries, central_directory_size
 
 def _hash_stream(stream: Any, *, maximum: int) -> tuple[str, int]:
     digest = hashlib.sha256()
