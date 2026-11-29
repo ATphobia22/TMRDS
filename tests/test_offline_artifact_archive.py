@@ -300,3 +300,68 @@ def test_rejects_zip64_eocd_sentinel_before_zip_parser(
     with pytest.raises(ArtifactVerificationError, match="ZIP64"):
         verify_and_extract_artifact(archive, digest, tmp_path / "zip64-out")
     assert parser_called is False
+
+def test_rejects_underreported_central_directory_count_before_zip_parser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An EOCD count must not hide more central-directory records from the preflight."""
+    import struct
+
+    from scripts import verify_offline_artifact as verifier
+
+    archive = tmp_path / "underreported-count.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as bundle:
+        for index in range(2):
+            bundle.writestr(f"files/{index:04d}.txt", b"x")
+
+    raw = bytearray(archive.read_bytes())
+    eocd = raw.rfind(b"PK\\x05\\x06")
+    assert eocd >= 0
+    raw[eocd + 8 : eocd + 12] = struct.pack("<HH", 1, 1)
+    archive.write_bytes(raw)
+    digest = _digest(archive)
+    parser_called = False
+
+    def forbidden_zip_parser(*args, **kwargs):
+        nonlocal parser_called
+        parser_called = True
+        raise AssertionError("ZIP parser must not load a mismatched central directory")
+
+    monkeypatch.setattr(verifier.zipfile, "ZipFile", forbidden_zip_parser)
+    with pytest.raises(ArtifactVerificationError, match="entry count"):
+        verify_and_extract_artifact(archive, digest, tmp_path / "underreported-out")
+    assert parser_called is False
+
+
+def test_underreported_eocd_count_cannot_bypass_pre_parser_entry_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A forged small EOCD count must not permit an oversized central directory."""
+    import struct
+
+    from scripts import verify_offline_artifact as verifier
+
+    archive = tmp_path / "underreported-over-limit.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as bundle:
+        for index in range(1027):
+            bundle.writestr(f"files/{index:04d}.txt", b"x")
+
+    raw = bytearray(archive.read_bytes())
+    eocd = raw.rfind(b"PK\\x05\\x06")
+    assert eocd >= 0
+    raw[eocd + 8 : eocd + 12] = struct.pack("<HH", 1, 1)
+    archive.write_bytes(raw)
+    digest = _digest(archive)
+    parser_called = False
+
+    def forbidden_zip_parser(*args, **kwargs):
+        nonlocal parser_called
+        parser_called = True
+        raise AssertionError("ZIP parser must not load an over-limit central directory")
+
+    monkeypatch.setattr(verifier.zipfile, "ZipFile", forbidden_zip_parser)
+    with pytest.raises(ArtifactVerificationError, match="entry count"):
+        verify_and_extract_artifact(
+            archive, digest, tmp_path / "underreported-limit-out", max_files=1
+        )
+    assert parser_called is False
