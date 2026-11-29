@@ -68,3 +68,42 @@ def test_failed_atomic_publication_leaves_no_partial_output(
         verify_and_extract_artifact(archive, digest, output)
 
     assert not output.exists()
+
+
+def test_extraction_uses_the_exact_archive_bytes_that_were_hashed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive, digest = _archive(tmp_path / "artifact.zip")
+    output = tmp_path / "extracted"
+    original_payload = b"synthetic research preview\n"
+    original_inspect = verifier._inspect_archive
+    source_mutated = False
+
+    def mutate_source_after_inspection(bundle: zipfile.ZipFile, **kwargs: object):
+        nonlocal source_mutated
+        inspected = original_inspect(bundle, **kwargs)
+        info = inspected[0][0][0]
+        data_offset = (
+            info.header_offset
+            + 30
+            + len(info.filename.encode("utf-8"))
+            + len(info.extra)
+        )
+        with archive.open("r+b") as mutable:
+            mutable.seek(data_offset)
+            first_byte = mutable.read(1)
+            assert first_byte
+            mutable.seek(data_offset)
+            mutable.write(bytes((first_byte[0] ^ 0x01,)))
+            mutable.flush()
+        source_mutated = True
+        return inspected
+
+    monkeypatch.setattr(verifier, "_inspect_archive", mutate_source_after_inspection)
+
+    result = verify_and_extract_artifact(archive, digest, output)
+
+    assert source_mutated
+    assert result["sha256"] == digest
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() != digest
+    assert (output / "README.md").read_bytes() == original_payload
