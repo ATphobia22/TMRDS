@@ -136,3 +136,16 @@ def test_unknown_argument_does_not_echo_possible_passphrase(tmp_path, capsys):
     assert "invalid command-line arguments" in captured.err
     assert PASSPHRASE not in captured.out + captured.err
     assert not (tmp_path / "ledger.tmrdsbak").exists()
+
+def test_unavailable_terminal_fails_closed_without_backup_io(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "ledger.jsonl"
+    _ledger(source)
+    archive = tmp_path / "ledger.tmrdsbak"
+
+    def unavailable(_prompt):
+        raise OSError("no controlling terminal")
+
+    monkeypatch.setattr(cli.getpass, "getpass", unavailable)
+    assert cli.main(["backup", "--source", str(source), "--output", str(archive)]) == 2
+    assert "terminal with passphrase echo disabled" in capsys.readouterr().err
+    assert not archive.exists()
