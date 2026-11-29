@@ -440,20 +440,77 @@ def verify_manifest(root: Path) -> dict[str, Any]:
 
 
 def _read_key(path: Path, *, private: bool) -> bytes:
+    """Read a key through one checked handle; never reopen a validated pathname."""
     key_path = Path(path)
-    if key_path.is_symlink() or not key_path.is_file():
-        raise DistributionError("key file is missing or unsafe")
-    info = key_path.stat(follow_symlinks=False)
-    if info.st_size <= 0 or info.st_size > MAX_KEY_BYTES:
-        raise DistributionError("key file has an invalid size")
-    if private and info.st_nlink > 1:
-        raise DistributionError("private key file must not have hard links")
-    if private and os.name == "posix" and stat.S_IMODE(info.st_mode) & 0o077:
-        raise DistributionError("private key file permissions must be owner-only (0600)")
     try:
-        return key_path.read_bytes()
+        before = key_path.lstat()
     except OSError as exc:
-        raise DistributionError("key file cannot be read") from exc
+        raise DistributionError("key file is missing or unsafe") from exc
+    if stat.S_ISLNK(before.st_mode) or _is_reparse_point(before) or not stat.S_ISREG(before.st_mode):
+        raise DistributionError("key file is missing or unsafe")
+    if before.st_size <= 0 or before.st_size > MAX_KEY_BYTES:
+        raise DistributionError("key file has an invalid size")
+    if private and before.st_nlink > 1:
+        raise DistributionError("private key file must not have hard links")
+    if private and os.name == "posix" and stat.S_IMODE(before.st_mode) & 0o077:
+        raise DistributionError("private key file permissions must be owner-only (0600)")
+
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    try:
+        descriptor = os.open(key_path, flags)
+    except OSError as exc:
+        raise DistributionError("key file could not be opened without following links") from exc
+
+    try:
+        opened = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or _is_reparse_point(opened)
+            or not _same_file_state(before, opened)
+        ):
+            raise DistributionError("key file changed between metadata inspection and open")
+        if opened.st_size <= 0 or opened.st_size > MAX_KEY_BYTES:
+            raise DistributionError("key file has an invalid size")
+        if private and opened.st_nlink > 1:
+            raise DistributionError("private key file must not have hard links")
+        if private and os.name == "posix" and stat.S_IMODE(opened.st_mode) & 0o077:
+            raise DistributionError("private key file permissions must be owner-only (0600)")
+
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            block = os.read(descriptor, min(4096, MAX_KEY_BYTES + 1 - total))
+            if not block:
+                break
+            total += len(block)
+            if total > MAX_KEY_BYTES:
+                raise DistributionError("key file exceeds the supported size limit")
+            chunks.append(block)
+
+        after = os.fstat(descriptor)
+        if not _same_file_state(opened, after) or total != opened.st_size:
+            raise DistributionError("key file changed while it was being read")
+        try:
+            current = key_path.lstat()
+        except OSError as exc:
+            raise DistributionError("key file path changed while it was being read") from exc
+        if (
+            stat.S_ISLNK(current.st_mode)
+            or _is_reparse_point(current)
+            or not _same_file_state(before, current)
+        ):
+            raise DistributionError("key file path changed while it was being read")
+        return b"".join(chunks)
+    except OSError as exc:
+        raise DistributionError("key file cannot be read safely") from exc
+    finally:
+        os.close(descriptor)
 
 
 def _load_private_key(path: Path, package_root: Path) -> Ed25519PrivateKey:
