@@ -25,8 +25,16 @@ from engines.evidence_ledger_backup import (
 )
 
 
+class _SafeArgumentParser(argparse.ArgumentParser):
+    """Avoid echoing unknown argument values, which could contain a secret."""
+
+    def error(self, _message: str) -> None:
+        self.print_usage(sys.stderr)
+        self.exit(2, "Error: invalid command-line arguments; see --help.\\n")
+
+
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = _SafeArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
     backup = commands.add_parser("backup", help="create a new encrypted ledger backup")
