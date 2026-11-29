@@ -481,7 +481,7 @@ A focused local Python exercise of the path rule passed all 12 aliases and the d
 
 Exact head: `aff0d76c274fae9fd45b5d95ce573ad84cf815b8`.
 
-At tracker update time, six of seven PR-triggered workflows had completed successfully; Synthetic Imaging Tools remained in progress only because its OHIF research build was still running:
+All seven PR-triggered workflows completed successfully on the exact head:
 
 | Workflow | Run ID | Status at snapshot |
 |---|---:|---|
@@ -491,14 +491,14 @@ At tracker update time, six of seven PR-triggered workflows had completed succes
 | Supply Chain Security | `46207736909` | Success |
 | Offline Specialist Workstation | `46207736831` | Success |
 | QRCE Offline Workstation | `46207736907` | Success |
-| Synthetic Imaging Tools | `46207736921` | OHIF research build in progress; other three jobs successful |
+| Synthetic Imaging Tools | `46207736921` | Success; all four jobs completed |
 
 - TMRDS CI: **650 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**. Docker build/API liveness and focused IBM adapter/job-ledger tests passed.
 - Local offline policy contract: **64 passed, 4 skipped, 1 warning**.
 - Windows packaging test set: **82 passed, 1 warning**.
 - Linux packaging test set: **82 passed, 1 warning**.
 - Security/Interoperability, CodeQL Python/Actions analyses, dependency review and locked dependency audit completed successfully.
-- The remaining OHIF job had completed static imaging export and research-mode installation; frozen Yarn dependency installation was still in progress. No OHIF build success is claimed at this snapshot.
+- OHIF research build completed successfully: frozen Yarn dependency installation, `yarn build`, and the built-output research-mode assertion all passed.
 
 ### New exact-head Windows/Linux artifacts
 
