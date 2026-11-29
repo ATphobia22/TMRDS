@@ -816,3 +816,68 @@ The packages remain unsigned research-preview wheelhouses. Digest and inventory 
 - Separate physical clean-host installation/recovery, operator-managed publisher signing, independent privacy/security review, and clinical intended-use/regulatory review remain outstanding.
 
 No PHI, live EHR writes, paid services, paid quantum hardware jobs, credential changes, or public release publication occurred. TMRDS remains research software, not a clinically validated device.
+
+## Distribution-security checkpoint — 2026-11-29 06:48 UTC
+
+**Scope:** PR #91 only; TMRDS / QRCE offline research distribution. Main remains unchanged.
+
+### New issue and implementation
+
+A second publication race remained after the earlier exclusive-directory reservation: the verifier created the destination directory and moved verified top-level entries into it one by one. A failure during publication could expose a partially populated destination, and path-based moves could follow a destination path swapped by a concurrent process.
+
+Replaced the multi-step publication with one same-filesystem, no-replace directory rename:
+
+- Windows: `os.rename(staging, target)`, which fails when the destination already exists.
+- Linux: `renameat2(AT_FDCWD, staging, AT_FDCWD, target, RENAME_NOREPLACE)`.
+- Linux fails closed if libc does not expose `renameat2`; there is no path-based multi-file fallback.
+- Staging is created beneath the resolved output parent, so the final rename remains on the same filesystem.
+- A complete verified tree becomes visible in one rename; an existing destination is left untouched and failed publication leaves no partial output.
+
+### Test-first evidence and commits
+
+- Test-only commit: `8a774522fb240fd2ecb657b274eed502874646e3`.
+- Expected-red run: QRCE workflow `46234820721`, local-policy job `141258415946`; **2 expected regression failures, 87 passed, 4 skipped**. The failures showed the previous publisher did not invoke an atomic no-replace operation.
+- Implementation commit: `95b1729d39028821d71b418d0aede696cf425604`.
+- Documentation commit / final PR #91 head: `546340cdce90b8ccc4d662f0e6074dd4890fba7f`.
+- New tests cover a destination created between preflight and publication and an injected atomic-rename failure; the competing destination remains unchanged and a failed publication leaves no partial output.
+
+### Exact-head CI — `546340cdce90b8ccc4d662f0e6074dd4890fba7f`
+
+All seven PR-triggered workflows completed successfully:
+
+- TMRDS CI `46234900767`: **675 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**. Docker image build/API liveness and focused IBM adapter/job-ledger tests (**23 passed, 19 subtests**) passed.
+- Security and Interoperability `46234900739`: success.
+- CodeQL `46234900720`: success.
+- Supply Chain Security `46234900886`: success.
+- Offline Specialist Workstation `46234900939`: success.
+- QRCE Offline Workstation `46234900745`: success; local policy **89 passed, 4 skipped, 1 warning**; Windows packaging **107 passed, 1 warning**; Linux packaging **107 passed, 1 warning**. Exact-source assertions, offline installation smoke tests and pinned-wheel verification passed.
+- Synthetic Imaging Tools `46234900849`: all four jobs succeeded, including OHIF research build and built-output research-mode verification.
+
+The known pytest configuration warning is `asyncio_mode` being unknown in the minimal policy job; platform packaging reports the same non-blocking configuration warning. No test was skipped to hide the new regression.
+
+### New exact-head distribution artifacts
+
+Both artifacts were downloaded from GitHub Actions and inspected independently:
+
+- Windows x64: artifact `15299596036`, **54,489,835 bytes**, SHA-256 `136b4aaa37ee5a34da4778ba0c881956fdd447f727860169a13b1030c977dfba`, expires `2026-12-06T06:47:06Z`.
+- Linux x86_64: artifact `15299258706`, **64,119,298 bytes**, SHA-256 `8fd02f17cf8675e5159cff8178e71c7f7d203da13ec1f894b875be6ffecc10d8`, expires `2026-12-06T06:46:15Z`.
+
+Independent inspection found: GitHub artifact digest matches; ZIP CRC passes; 50 archive entries; 49/49 manifest files and hashes match; each CycloneDX 1.6 SBOM has nine components and all nine wheel hashes match the actual wheel bytes; both manifests identify source commit `546340cdce90b8ccc4d662f0e6074dd4890fba7f` and the correct target. The packaged `distribution_signing.py verify-manifest` command returned `inventory_verified_not_signed` for all 49 inventoried files on both packages.
+
+**Signature state:** no publisher signature is present. These remain unsigned research-preview wheelhouses. Artifact digests and manifest inventories establish integrity, not publisher authentication. No signing key was created or used.
+
+### Integration and release gate
+
+- PR #91 remains open, unmerged, and has no independent review submission.
+- PR #86 remains open; this checkpoint is being recorded on its documentation branch.
+- PRs #87–#90 remain open; #90 remains draft. Their latest inspected heads each have six successful PR-triggered workflows. No submitted reviews were returned for #86–#91.
+- Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`; GitHub branch metadata reports `protected=false`, protection disabled, and the repository rulesets collection is empty.
+- No merge, public release, PHI transfer, live EHR write, paid service, paid quantum hardware job, or credential change occurred.
+
+### Next actions
+
+1. Obtain owner-configured main branch protection and independent review/approval.
+2. Complete operator-controlled Ed25519 signing with the public-key fingerprint distributed independently.
+3. Perform separate clean-host Windows/Linux installation, upgrade, rollback, backup and restoration drills.
+4. Continue integration of authentication, evidence ledger, VQE and FHIR/OMOP PRs only after review and exact-head verification.
+5. Complete independent privacy/security and intended-use/clinical-safety assessment before any clinical promotion.
