@@ -71,6 +71,22 @@ def _hash_stream(stream: Any, *, maximum: int) -> tuple[str, int]:
     return digest.hexdigest(), total
 
 
+def _copy_and_hash(source: Any, destination: Any, *, maximum: int) -> tuple[str, int]:
+    """Copy an input stream into a private snapshot while hashing those exact bytes."""
+    digest = hashlib.sha256()
+    total = 0
+    while True:
+        block = source.read(_CHUNK_SIZE)
+        if not block:
+            break
+        total += len(block)
+        if total > maximum:
+            raise ArtifactVerificationError("artifact archive exceeds the maximum compressed size")
+        destination.write(block)
+        digest.update(block)
+    return digest.hexdigest(), total
+
+
 def _safe_archive_path(name: str, mode: int) -> tuple[tuple[str, ...], bool]:
     if (
         not isinstance(name, str)
@@ -286,75 +302,85 @@ def verify_and_extract_artifact(
     try:
         open_flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(archive, open_flags)
-        with os.fdopen(descriptor, "rb") as stream:
-            archive_info = os.fstat(stream.fileno())
+        with os.fdopen(descriptor, "rb") as source_stream:
+            archive_info = os.fstat(source_stream.fileno())
             if not stat.S_ISREG(archive_info.st_mode):
                 raise ArtifactVerificationError("artifact archive must be a regular file")
             if archive_info.st_size > max_archive_bytes:
                 raise ArtifactVerificationError("artifact archive exceeds the maximum compressed size")
             if archive.is_symlink():
                 raise ArtifactVerificationError("artifact archive symlink is not permitted")
-            before_digest, hashed_size = _hash_stream(stream, maximum=max_archive_bytes)
-            if hashed_size != archive_info.st_size:
-                raise ArtifactVerificationError("artifact archive changed while its digest was calculated")
-            if not hmac.compare_digest(before_digest, expected_sha256.casefold()):
-                raise ArtifactVerificationError("artifact archive SHA-256 does not match the trusted expected digest")
-            stream.seek(0)
-            with zipfile.ZipFile(stream, "r") as bundle:
-                selected, total = _inspect_archive(
-                    bundle,
-                    max_files=max_files,
-                    max_member_bytes=max_member_bytes,
-                    max_total_bytes=max_total_bytes,
-                    max_compression_ratio=max_compression_ratio,
-                )
-                staging = Path(tempfile.mkdtemp(prefix=".tmrds-artifact-", dir=parent))
-                if os.name == "posix":
-                    staging.chmod(0o700)
-                try:
-                    for info, parts in selected:
-                        destination = staging.joinpath(*parts)
-                        destination.parent.mkdir(parents=True, exist_ok=True)
-                        written = 0
-                        try:
-                            with bundle.open(info, "r") as source, destination.open("xb") as output:
-                                while True:
-                                    block = source.read(_CHUNK_SIZE)
-                                    if not block:
-                                        break
-                                    written += len(block)
-                                    if written > info.file_size or written > max_member_bytes:
-                                        raise ArtifactVerificationError("ZIP member expanded beyond its declared size")
-                                    output.write(block)
-                                output.flush()
-                                os.fsync(output.fileno())
-                        except (zipfile.BadZipFile, RuntimeError, EOFError, OSError, zlib.error) as exc:
-                            raise ArtifactVerificationError("ZIP member is corrupt or failed CRC validation") from exc
-                        if written != info.file_size:
-                            raise ArtifactVerificationError("ZIP member size does not match its declared size")
-                        original_mode = (info.external_attr >> 16) & 0o777
-                        safe_mode = 0o755 if original_mode & 0o111 else 0o644
-                        if os.name == "posix":
-                            destination.chmod(safe_mode)
-                    for directory in sorted(
-                        (path for path in staging.rglob("*") if path.is_dir()),
-                        key=lambda item: len(item.parts),
-                        reverse=True,
-                    ):
-                        if os.name == "posix":
-                            directory.chmod(0o755)
-                    if os.name == "posix":
-                        staging.chmod(0o755)
 
-                    stream.seek(0)
-                    after_digest, _ = _hash_stream(stream, maximum=max_archive_bytes)
-                    if not hmac.compare_digest(after_digest, expected_sha256.casefold()):
-                        raise ArtifactVerificationError("artifact archive changed during extraction")
-                    _publish_staging_directory(staging, target)
-                    staging = None
-                finally:
-                    if staging is not None:
-                        shutil.rmtree(staging, ignore_errors=True)
+            # Hash and extract the same private byte snapshot. Reading the original
+            # path once for hashing and again for ZIP parsing/extraction would leave
+            # a time-of-check/time-of-use window if another process modified it.
+            with tempfile.TemporaryFile(mode="w+b", dir=parent) as snapshot:
+                before_digest, hashed_size = _copy_and_hash(
+                    source_stream, snapshot, maximum=max_archive_bytes
+                )
+                if hashed_size != archive_info.st_size:
+                    raise ArtifactVerificationError("artifact archive changed while its digest was calculated")
+                if not hmac.compare_digest(before_digest, expected_sha256.casefold()):
+                    raise ArtifactVerificationError("artifact archive SHA-256 does not match the trusted expected digest")
+                snapshot.flush()
+                os.fsync(snapshot.fileno())
+                snapshot.seek(0)
+
+                with zipfile.ZipFile(snapshot, "r") as bundle:
+                    selected, total = _inspect_archive(
+                        bundle,
+                        max_files=max_files,
+                        max_member_bytes=max_member_bytes,
+                        max_total_bytes=max_total_bytes,
+                        max_compression_ratio=max_compression_ratio,
+                    )
+                    staging = Path(tempfile.mkdtemp(prefix=".tmrds-artifact-", dir=parent))
+                    if os.name == "posix":
+                        staging.chmod(0o700)
+                    try:
+                        for info, parts in selected:
+                            destination = staging.joinpath(*parts)
+                            destination.parent.mkdir(parents=True, exist_ok=True)
+                            written = 0
+                            try:
+                                with bundle.open(info, "r") as member_stream, destination.open("xb") as output:
+                                    while True:
+                                        block = member_stream.read(_CHUNK_SIZE)
+                                        if not block:
+                                            break
+                                        written += len(block)
+                                        if written > info.file_size or written > max_member_bytes:
+                                            raise ArtifactVerificationError("ZIP member expanded beyond its declared size")
+                                        output.write(block)
+                                    output.flush()
+                                    os.fsync(output.fileno())
+                            except (zipfile.BadZipFile, RuntimeError, EOFError, OSError, zlib.error) as exc:
+                                raise ArtifactVerificationError("ZIP member is corrupt or failed CRC validation") from exc
+                            if written != info.file_size:
+                                raise ArtifactVerificationError("ZIP member size does not match its declared size")
+                            original_mode = (info.external_attr >> 16) & 0o777
+                            safe_mode = 0o755 if original_mode & 0o111 else 0o644
+                            if os.name == "posix":
+                                destination.chmod(safe_mode)
+                        for directory in sorted(
+                            (path for path in staging.rglob("*") if path.is_dir()),
+                            key=lambda item: len(item.parts),
+                            reverse=True,
+                        ):
+                            if os.name == "posix":
+                                directory.chmod(0o755)
+                        if os.name == "posix":
+                            staging.chmod(0o755)
+
+                        snapshot.seek(0)
+                        after_digest, _ = _hash_stream(snapshot, maximum=max_archive_bytes)
+                        if not hmac.compare_digest(after_digest, expected_sha256.casefold()):
+                            raise ArtifactVerificationError("verified archive snapshot changed during extraction")
+                        _publish_staging_directory(staging, target)
+                        staging = None
+                    finally:
+                        if staging is not None:
+                            shutil.rmtree(staging, ignore_errors=True)
     except ArtifactVerificationError:
         raise
     except (zipfile.BadZipFile, OSError, RuntimeError, EOFError, zlib.error) as exc:
