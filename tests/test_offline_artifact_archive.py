@@ -1,4 +1,4 @@
-"""Synthetic security tests for verifying and safely extracting CI ZIP artifacts."""
+""""Synthetic security tests for verifying and safely extracting CI ZIP artifacts."""
 from __future__ import annotations
 
 import hashlib
@@ -33,10 +33,10 @@ def _digest(path: Path) -> str:
 
 def test_verifies_out_of_band_digest_and_extracts_regular_files(tmp_path: Path) -> None:
     archive = _archive(tmp_path / "artifact.zip", [
-        ("README.md", b"research-only\n", stat.S_IFREG | 0o644),
+        ("README.md", b"research-only\\n", stat.S_IFREG | 0o644),
         ("wheelhouse/example.whl", b"synthetic wheel bytes", stat.S_IFREG | 0o644),
         ("scripts/", b"", stat.S_IFDIR | 0o755),
-        ("scripts/run.py", b"print('local')\n", stat.S_IFREG | 0o755),
+        ("scripts/run.py", b"print('local')\\n", stat.S_IFREG | 0o755),
     ])
     output = tmp_path / "extracted"
 
@@ -44,9 +44,9 @@ def test_verifies_out_of_band_digest_and_extracts_regular_files(tmp_path: Path) 
 
     assert result["status"] == "artifact_sha256_verified_and_extracted"
     assert result["file_count"] == 3
-    assert (output / "README.md").read_bytes() == b"research-only\n"
+    assert (output / "README.md").read_bytes() == b"research-only\\n"
     assert (output / "wheelhouse/example.whl").read_bytes() == b"synthetic wheel bytes"
-    assert (output / "scripts/run.py").read_bytes() == b"print('local')\n"
+    assert (output / "scripts/run.py").read_bytes() == b"print('local')\\n"
     assert not (tmp_path / "escape.txt").exists()
 
 
@@ -67,7 +67,7 @@ def test_rejects_digest_mismatch_before_creating_output(tmp_path: Path) -> None:
     "folder//empty-segment.txt",
     "folder/./dot.txt",
     "folder/../parent.txt",
-    "folder/e\u0301.txt",
+    "folder/e\\u0301.txt",
 ])
 def test_rejects_unsafe_member_paths_without_writing_outside(tmp_path: Path, member: str) -> None:
     archive = _archive(tmp_path / "artifact.zip", [(member, b"bad", None)])
@@ -86,6 +86,24 @@ def test_rejects_backslash_in_member_path() -> None:
 
     with pytest.raises(ArtifactVerificationError, match="path"):
         _safe_archive_path("folder" + chr(92) + "windows.txt", 0)
+
+
+@pytest.mark.parametrize("character", ["<", ">", '"', "|", "?", "*"])
+@pytest.mark.parametrize("component", ["directory", "filename"])
+def test_rejects_windows_forbidden_characters_in_every_path_component(character, component):
+    from scripts.verify_offline_artifact import _safe_archive_path
+
+    member = f"bad{character}/file.txt" if component == "directory" else f"folder/bad{character}.txt"
+    with pytest.raises(ArtifactVerificationError, match="Windows-invalid"):
+        _safe_archive_path(member, 0)
+
+
+def test_accepts_windows_portable_names_with_supported_punctuation():
+    from scripts.verify_offline_artifact import _safe_archive_path
+
+    parts, is_directory = _safe_archive_path("folder/.hidden-file_1+2.txt", 0)
+    assert parts == ("folder", ".hidden-file_1+2.txt")
+    assert is_directory is False
 
 
 def test_rejects_symlink_and_special_file_entries(tmp_path: Path) -> None:
