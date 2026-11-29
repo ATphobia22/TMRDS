@@ -31,9 +31,9 @@ MANIFEST_NAME = "DISTRIBUTION-MANIFEST.json"
 SIGNATURE_NAME = "DISTRIBUTION-MANIFEST.sig.json"
 MANIFEST_SCHEMA = "tmrds.distribution-manifest.v1"
 SIGNATURE_SCHEMA = "tmrds.ed25519-signature.v1"
-_SHA256 = re.compile(r"[0-9a-f]{64}\\Z")
-_SOURCE_COMMIT = re.compile(r"[0-9a-f]{40}\\Z")
-_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}\\Z")
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+_SOURCE_COMMIT = re.compile(r"[0-9a-f]{40}\Z")
+_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}\Z")
 MAX_FILES = 10_000
 MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
 MAX_TOTAL_BYTES = 8 * 1024 * 1024 * 1024
@@ -56,7 +56,7 @@ def _safe_root(value: Path) -> Path:
 
 
 def _safe_relative(value: Any) -> str:
-    if not isinstance(value, str) or not value or "\\\\" in value or "\\x00" in value or ":" in value:
+    if not isinstance(value, str) or not value or "\\" in value or "\x00" in value or ":" in value:
         raise DistributionError("manifest contains an unsafe relative path")
     if value.startswith("/") or PurePosixPath(value).is_absolute():
         raise DistributionError("manifest contains an absolute path")
