@@ -81,7 +81,7 @@ def _preflight_zip_directory(
     tail_size = min(archive_size, eocd_size + max_comment)
     snapshot.seek(archive_size - tail_size)
     tail = snapshot.read(tail_size)
-    signature = b"PK\\x05\\x06"
+    signature = b"PK\x05\x06"
     position = tail.rfind(signature)
     fields = None
     while position >= 0:
@@ -143,7 +143,7 @@ def _preflight_zip_directory(
     # self-extracting stub is permitted because the absolute start is derived
     # from the EOCD and declared central-directory size).
     snapshot.seek(eocd_offset - central_directory_size)
-    if snapshot.read(4) != b"PK\\x01\\x02":
+    if snapshot.read(4) != b"PK\x01\x02":
         raise ArtifactVerificationError("ZIP central directory signature is invalid")
     snapshot.seek(0)
     return entries_total, central_directory_size
