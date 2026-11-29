@@ -972,3 +972,68 @@ No merge, PHI transfer, live EHR write, paid service, paid quantum hardware job,
 The two exact-head GitHub artifacts were downloaded into the execution container. Local SHA-256 recomputation matched the GitHub artifact metadata for both ZIPs, and the unzip integrity test reported no archive errors. Independent JSON inspection confirmed 50 entries per archive, 49/49 distribution-manifest file hashes and sizes, nine wheelhouse entries, nine SBOM components, exact source commit 34bc1adea983c80c9e3f81c17444b9247bede3ff, and correct win-x64/linux-x64 target metadata. All wheel hashes matched the wheelhouse manifest.
 
 A separate local Linux installation attempt was started in a new virtual environment with PIP_NO_INDEX=1 and --no-index. The execution container has Python 3.13.5, while these wheelhouses intentionally target CPython 3.11; installation correctly refused because no compatible Biopython 1.88 wheel was present for Python 3.13. This is a host/runtime mismatch, not evidence of a broken Python 3.11 package. The container has no Python 3.11 interpreter and no Docker executable, so a matching local Linux 3.11 host/container drill could not be completed here. GitHub-hosted Linux and Windows Python 3.11 packaging jobs did complete their offline installation and reader tests successfully. A separate physical or otherwise independently provisioned Python 3.11 host remains outstanding.
+
+
+### ZIP central-directory preflight hardening — 2026-11-29 08:50 UTC
+
+PR #91 received a bounded archive-parser resource-exhaustion hardening change. Before constructing `zipfile.ZipFile` (which materializes a `ZipInfo` object for each central-directory entry), `scripts/verify_offline_artifact.py` now reads only the bounded EOCD tail and enforces:
+
+- Classic single-disk EOCD only; multi-disk and ZIP64 EOCD sentinels fail closed.
+- Maximum central-directory size: 16 MiB by default.
+- Maximum declared entry count: `2 * max_files + 1024`, checked before ZIP parser construction.
+- EOCD comment-length, central-directory bounds and leading central-directory signature validation.
+- Parsed `ZipInfo` count must equal the EOCD-declared count.
+- Existing compressed-size, per-member, aggregate expansion, ratio, path, duplicate, file-type, CRC and atomic no-replace checks remain in force.
+
+This is a bounded-format decision for the current TMRDS GitHub Actions artifacts; it is not a general ZIP64 extractor.
+
+Test-first / correction sequence:
+- Test-only commit `e67773003ab2080f1cee7dbdbc898c7a6e7c8500` produced the expected red result in QRCE run `46243924513`: 2 new tests failed, 90 passed, 4 skipped. The first regression showed that the old verifier invoked `ZipFile` before applying its entry-count limit; the second showed the central-directory byte limit was not yet part of the API.
+- Implementation began at `a7e562dadb7cc52f6b40c352b081a61e568f75de`; binary-signature correction `daf77705653a96e78ed55cd1e3915a4668f7bf1b); documentation `0ea88b824b3d1a61bcba41b160036d496d4ce46b`.
+- Additional EOCD-comment and ZIP64-sentinel regression coverage was added and corrected. Final exact PR head: `71f927ea2d74a3ead540bbda1aa354e609f23a31`.
+- Intermediate CI failures exposed and corrected a Python byte-literal fixture issue and the ZIP64 test's paired entry-count sentinel; the final exact head passed all gates.
+
+### Final exact-head evidence — 71f927ea2d74a3ead540bbda1aa354e609f23a31
+
+All seven PR-triggered workflows and all 15 GitHub check-runs completed successfully:
+
+- TMRDS CI run `46244339008`: **680 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**. Docker build/API liveness and focused IBM adapter/job-ledger tests passed; focused suite **23 passed, 19 subtests passed**.
+- Security and Interoperability run `46244338983`: success.
+- CodeQL run `46244339005`: Python and GitHub Actions analyses succeeded.
+- Supply Chain Security run `46244338998`: success.
+- Offline Specialist Workstation run `46244339007`: success.
+- QRCE Offline Workstation run `46244338980`: local policy **94 passed, 4 skipped**; Windows packaging **112 passed**; Linux packaging **112 passed**.
+- Synthetic Imaging Tools run `46244339017`: MONAI metrics, public documents, synthetic imaging, and OHIF research build all succeeded.
+
+### New exact-head offline artifacts
+
+Both artifacts were downloaded from GitHub Actions into the execution container and independently inspected.
+
+- Linux x86_64 / Python 3.11: artifact `15302778048`, **64,119,871 bytes**, SHA-256 `349c00ca7e9ab8845ee8ed427b49fe52beee97302a572fab9fe1303d478eedd2`, expires `2026-12-06T08:49:20Z`.
+- Windows x64 / Python 3.11: artifact `15302749783`, **54,490,421 bytes**, SHA-256 `ed64e912778bc31f2970cea9b1cb2f3296be47551fea828c20117f54f52bd40f`, expires `2026-12-06T08:49:57Z`.
+
+Independent inspection:
+- Locally computed ZIP SHA-256 values exactly match GitHub artifact metadata; both ZIP CRC checks passed and each archive contains 50 entries.
+- Each package manifest inventories 49 files; all 49 sizes and SHA-256 values independently matched extracted bytes.
+- Each CycloneDX 1.6 SBOM contains nine components; all nine wheel SHA-256 values match actual wheelhouse files.
+- Both manifests identify exact source commit `71f927ea2d74a3ead540bbda1aa354e609f23a31` and the correct target (`linux-x64` / `win-x64`).
+- Both packaged `distribution_signing.py verify-manifest` commands returned `inventory_verified_not_signed`.
+
+**Signature/release state:** both remain unsigned research-preview wheelhouses, not publisher-authenticated releases or standalone native installers. No publisher key was created or used.
+
+### Current integration state
+
+Fresh GitHub inspection:
+- Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`, `protected=false`.
+- Repository rulesets endpoint returned an empty collection.
+- PR #91 remains open and unmerged at `71f927ea2d74a3ead540bbda1aa354e609f23a31`, mergeable=true, with zero submitted independent reviews.
+- PR #86 tracker branch was at `b4512f9be31f9da5491d45d4c8f2a8a39ac9078e`; its six workflows completed successfully before this addendum. This tracker update will create a new head and must itself pass fresh checks.
+- No merge, PHI transfer, live EHR write, paid service, paid hardware job, credential change, publisher signing, or public release publication occurred.
+
+### Next actions
+
+1. Obtain independent human review and owner-configured branch protection before merging any PR.
+2. Complete separate clean-host Windows/Linux Python 3.11 installation, upgrade, rollback, backup and restoration drills.
+3. Perform operator-managed Ed25519 signing with the public-key fingerprint distributed through an independent trusted channel.
+4. Continue PR integration only after approval and exact-head verification.
+5. Complete independent privacy/security and intended-use/clinical-safety assessments before any clinical promotion.
