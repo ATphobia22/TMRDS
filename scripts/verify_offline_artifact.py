@@ -78,7 +78,7 @@ def _scan_central_directory(
         if data_size - offset < header_size:
             raise ArtifactVerificationError("ZIP central directory record is truncated")
         fields = _CENTRAL_DIRECTORY_HEADER.unpack_from(data, offset)
-        if fields[0] != b"PK\\x01\\x02":
+        if fields[0] != b"PK\x01\x02":
             raise ArtifactVerificationError("ZIP central directory record signature is invalid")
 
         compressed_size = fields[8]
@@ -158,7 +158,7 @@ def _preflight_zip_directory(
     tail_size = min(archive_size, eocd_size + max_comment)
     snapshot.seek(archive_size - tail_size)
     tail = snapshot.read(tail_size)
-    signature = b"PK\\x05\\x06"
+    signature = b"PK\x05\x06"
     position = tail.rfind(signature)
     fields = None
     while position >= 0:
