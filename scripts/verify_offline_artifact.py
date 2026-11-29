@@ -108,16 +108,17 @@ def _preflight_zip_directory(
         _comment_length,
     ) = fields
 
-    if disk_number != 0 or central_directory_disk != 0 or entries_on_disk != entries_total:
-        raise ArtifactVerificationError("multi-disk ZIP archives are not supported")
     if (
         entries_total == 0xFFFF
+        or entries_on_disk == 0xFFFF
         or central_directory_size == 0xFFFFFFFF
         or central_directory_offset == 0xFFFFFFFF
     ):
         raise ArtifactVerificationError(
             "ZIP64 central directory metadata is not supported by the bounded verifier"
         )
+    if disk_number != 0 or central_directory_disk != 0 or entries_on_disk != entries_total:
+        raise ArtifactVerificationError("multi-disk ZIP archives are not supported")
     if entries_total == 0:
         raise ArtifactVerificationError("ZIP archive contains no entries")
     if entries_total > max_entries:
