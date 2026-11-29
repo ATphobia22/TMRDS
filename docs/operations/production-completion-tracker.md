@@ -1392,3 +1392,52 @@ PR #89 was updated with the implementation, limitations, test-first failure evid
 3. Design a separate allowlisted workstation-state backup/restore format; do not expand the ledger-only archive into a general patient-data backup.
 4. Add synthetic upgrade/rollback and backup-restore drills, including evidence-ledger head comparison.
 5. Obtain independent PR reviews and repository-owner branch protections before any merge.
+
+
+## Latest engineering run — 2026-11-29 15:55 UTC
+
+### PR #89 — interactive encrypted evidence-ledger recovery CLI
+
+Current exact PR #89 head: `d7f0fba0b259bb1f9161518122036aa4a54922f1`.
+
+Added a source-checkout recovery command and direct Windows Python 3.11 regression coverage:
+
+- `c7e8fe17c62bce889f598761eaa228ef377edf26`: add `scripts/evidence_ledger_recovery.py` with backup/restore subcommands.
+- `b76a025ba2521e9ad66bba3d2272ccf331a6acb4`: initial synthetic CLI regression tests.
+- `f0411a29b1d1843f3357c29c6370f2cb46865b40`: add the Windows recovery job to the existing PR-triggered CI workflow and isolate its test dependencies.
+- `f76e5749f61791d6bc65ff0546a22523a596ed98`: fail closed on getpass echo fallback.
+- `9f35ebcf36f7ee310743f39daecf825a1e0925d3`: cover echo fallback.
+- `52101f3e3704a194f82edf8c230315656478ba30`: prevent argparse from echoing unknown argument values.
+- `781b860b9d06fe0aa46632e2f3207491027f3f1e`: cover non-echoing argument errors.
+- `77e879ddcf76fd5befb117329d878c4fba3ffce9` and `dc819d41ae12d5de595654ecf540f3f9e6df83eb`: reject unavailable protected terminal input and add its regression.
+- `d7f0fba0b259bb1f9161518122036aa4a54922f1`: final pinned Windows test dependency update.
+
+The CLI reads secrets through `getpass` only, confirms a backup passphrase, rejects echo fallback and unavailable terminal input, does not accept plaintext secrets in arguments or environment variables, and suppresses unknown argument values from parser errors. It prints only a non-secret JSON verification report.
+
+### Exact-head PR #89 CI evidence — `d7f0fba0b259bb1f9161518122036aa4a54922f1`
+
+- TMRDS CI run `46280655844`: **621 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**. Focused IBM adapter/job-ledger tests: **23 passed, 19 subtests passed**. Docker build, API liveness, compile, dependency-lock, workflow-security and secret-pattern checks passed.
+- Windows recovery job in the same run: **21 passed** on Windows x64 / Python 3.11; CLI help entry point succeeded. One pytest-asyncio deprecation warning remains because `asyncio_default_fixture_loop_scope` is not explicitly configured.
+- Security and Interoperability run `46280655929`: success.
+- Supply Chain Security run `46280655966`: success.
+- CodeQL run `46280655938`: success.
+- QRCE Offline Workstation run `46280655968`: success; local policy **15 passed, 4 skipped**, Windows wheelhouse packaging succeeded.
+- Synthetic Imaging Tools run `46280655941`: **still in progress at this tracker checkpoint**. MONAI metrics and public-document checks completed; OHIF research build and synthetic-imaging jobs were still running. Do not label the complete PR #89 workflow set green until this run completes.
+
+### Offline distribution boundary
+
+The QRCE workflow produced artifact `15317429717` (50,419,049 bytes; GitHub metadata digest `sha256:c945e1cebcf74daf021408147bb4813bf1fbaaabb810d9977ad70f4a1114d65d`; expiration 2026-12-06 15:53:09 UTC). This is the existing Windows offline workstation wheelhouse. It was not independently downloaded or inspected in this run.
+
+The PR #89 branch's current legacy packaging workflow does **not** copy `engines/evidence_ledger.py`, `engines/evidence_ledger_backup.py`, or `scripts/evidence_ledger_recovery.py` into that artifact. It is not a backup-enabled package. The CLI remains source-checkout-only until the PR #91 distribution allowlist and offline dependency profile are integrated with the evidence-ledger implementation. PR #91 already has a pinned cryptography wheel in its offline requirements; the branch integration remains outstanding.
+
+### Repository and merge gate
+
+Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`, with `protected=false`; the rulesets collection is empty and the branch-protection endpoint returns HTTP 403 to the connected integration. PRs #86–#91 remain open. Review submissions remain empty for all six PRs. No merge or bypass was attempted.
+
+### Next bounded actions
+
+1. Wait for and record the remaining Synthetic Imaging Tools jobs on exact PR #89 head.
+2. Integrate the evidence-ledger module, encrypted backup module and CLI into the PR #91 allowlisted Windows/Linux package; ensure the offline dependency lock includes cryptography and the full-package manifest/SBOM cover the new files.
+3. Run clean Windows/Linux Python 3.11 offline installation and backup/restore smoke tests; independently download and verify the resulting artifacts before calling them backup-enabled.
+4. Review the backup verifier's temporary plaintext-file roundtrip and consider an in-memory canonical ledger verifier to avoid writing captured ledger bytes to the system temporary directory.
+5. Keep full workstation-state backup, upgrade/rollback, recovery-point objectives, NTFS ACL validation, independent review, protected-main configuration, publisher signing and clinical/privacy promotion gates separate and explicitly incomplete.
