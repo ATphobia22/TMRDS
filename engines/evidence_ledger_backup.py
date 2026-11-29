@@ -392,9 +392,9 @@ def backup_ledger(
         verified = _verify_ledger_bytes(_decrypt(written, secret))
         if verified.get("last_hash") != report.get("last_hash"):
             raise EvidenceLedgerBackupError("New backup ledger head did not verify")
-    except Exception:
+    except Exception as error:
         _unlink_if_same(backup, identity)
-        if isinstance(_, EvidenceLedgerBackupError):
+        if isinstance(error, EvidenceLedgerBackupError):
             raise
         raise EvidenceLedgerBackupError("New backup verification failed") from None
     return {
