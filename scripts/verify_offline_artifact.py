@@ -189,29 +189,58 @@ def _inspect_archive(
     return selected, total
 
 
-def _publish_staging_directory(staging: Path, target: Path) -> None:
-    """Publish verified files without replacing a destination created after preflight.
+def _rename_directory_no_replace(staging: Path, target: Path) -> None:
+    """Atomically rename a complete staging directory without replacing any target.
 
-    The exclusive mkdir reserves the final name. On POSIX the reserved directory
-    remains owner-only while its top-level entries are moved into place.
+    Windows os.rename refuses an existing destination. Linux uses renameat2 with
+    RENAME_NOREPLACE; if that primitive is unavailable, publication fails closed.
+    Both paths are on the same parent filesystem because staging is created there.
     """
+    if os.name == "nt":
+        # Windows MoveFile semantics used by os.rename fail when the destination exists.
+        os.rename(staging, target)
+        return
+
+    if sys.platform.startswith("linux"):
+        import ctypes
+        import errno
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        renameat2 = getattr(libc, "renameat2", None)
+        if renameat2 is None:
+            raise ArtifactVerificationError(
+                "atomic no-replace directory publication is unavailable on this Linux runtime"
+            )
+        renameat2.argtypes = (
+            ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint,
+        )
+        renameat2.restype = ctypes.c_int
+        result = renameat2(
+            -100, os.fsencode(staging), -100, os.fsencode(target), 1,
+        )
+        if result == 0:
+            return
+        error = ctypes.get_errno()
+        if error in {errno.EEXIST, errno.ENOTEMPTY}:
+            raise FileExistsError(error, os.strerror(error), str(target))
+        raise OSError(error, os.strerror(error), str(target))
+
+    raise ArtifactVerificationError(
+        "atomic no-replace directory publication is supported only on Windows and Linux"
+    )
+
+
+def _publish_staging_directory(staging: Path, target: Path) -> None:
+    """Atomically publish the complete verified tree without replacing a target."""
     try:
-        target.mkdir(mode=0o700 if os.name == "posix" else 0o777)
+        _rename_directory_no_replace(staging, target)
     except FileExistsError as exc:
         raise ArtifactVerificationError(
-            "output directory appeared during extraction"
+            "output directory appeared during publication"
         ) from exc
-
-    try:
-        for child in staging.iterdir():
-            os.rename(child, target / child.name)
-        staging.rmdir()
-        if os.name == "posix":
-            target.chmod(0o755)
     except OSError as exc:
-        shutil.rmtree(target, ignore_errors=True)
         raise ArtifactVerificationError(
-            "verified artifact could not be published without overwriting output"
+            "verified artifact could not be published atomically without overwriting output"
         ) from exc
 
 
