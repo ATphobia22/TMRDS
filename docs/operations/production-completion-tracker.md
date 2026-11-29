@@ -1341,3 +1341,54 @@ Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`. PRs #86–#91 remain op
 3. Complete operator-controlled Ed25519 signing and independent public-key fingerprint distribution without generating or changing credentials in automation.
 4. Audit the Windows path-based root identity and ACL boundary separately; do not claim POSIX descriptor-relative equivalence.
 5. Continue PR #87–#90 review and compatibility integration only after human approvals.
+
+
+## Latest engineering run — 2026-11-29 15:15 UTC
+
+### PR #89 recovery feature: encrypted evidence-ledger backup/restore
+
+The current open PR #89 was re-inspected after the prior run. Its test-first commit `a6e5d15e812ee719b25c316cc6590b22c8a0e16a` added synthetic encrypted-backup/restore contracts but omitted the imported implementation module. Exact-head TMRDS CI run `46275932494` and Security/Interoperability run `46275932420` failed test collection with `ModuleNotFoundError: engines.evidence_ledger_backup`. This was treated as a real blocker, not a successful run.
+
+Implemented and documented the missing local-only recovery module:
+
+- `963c016ca15f1e98064c2b067961df76f92266dc`: add `engines/evidence_ledger_backup.py`.
+- `7e61a99313a3ee7400556b3529fedcdb151daa1c`: correct the backup post-write exception path so controlled verification failures are re-raised without an undefined name.
+- `c6aa1dd27b83201216e2a79ba4051da246de4637`: document format, operator passphrase handling, safety limits, and restore semantics in `docs/EVIDENCE_LEDGER_FORMAT.md`.
+
+Format `TMRDS-ELB1` uses AES-256-GCM, PBKDF2-HMAC-SHA256 (600,000 iterations), a random 128-bit salt, 96-bit nonce, authenticated header, and 64 MiB plaintext cap. Backup verifies the captured ledger bytes with the canonical EvidenceLedger verifier before encryption. Restore authenticates/decrypts before creating a new destination, verifies the ledger chain, refuses overwrite, and re-reads/re-verifies the restored bytes and chain head. Network paths, symlinks/reparse points, hard links, non-regular files, and symlinked parent components are rejected. POSIX uses descriptor-relative no-follow operations; Windows uses path/handle identity checks and operator-managed NTFS ACLs.
+
+The module is deliberately limited to the generic operational evidence ledger. It does not inspect or classify patient data, does not provide a full workstation backup, does not sign the archive with a publisher key, and does not establish disaster-recovery RPO/RTO. Results explicitly keep `patient_data_presence_assessed=false` and `publisher_signature_verified=false`. No PHI is permitted in the generic ledger.
+
+### Exact-head PR #89 validation — `c6aa1dd27b83201216e2a79ba4051da246de4637`
+
+All six PR-triggered workflows completed successfully:
+
+- TMRDS CI `46277001279`: **613 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**; focused IBM adapter/job-ledger tests **23 passed, 19 subtests passed**; Docker build/API liveness, compilation, route/auth inventory and secret scan passed.
+- Security and Interoperability `46277001317`: **613 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**.
+- CodeQL `46277001407`: Python and GitHub Actions analyses succeeded.
+- Supply Chain Security `46277001311`: dependency review succeeded; pip-audit reported no known vulnerabilities in either pinned lock.
+- QRCE Offline Workstation `46277001307`: local policy **15 passed, 4 skipped**; Windows packaging **19 passed**.
+- Synthetic Imaging Tools `46277001413`: synthetic imaging, public documents, MONAI metrics, and OHIF research build succeeded.
+
+The backup test module executed in the Ubuntu Python 3.11 full-suite jobs. The Windows packaging job does not yet execute `tests/test_evidence_ledger_backup.py`; direct Windows backup/restore contract coverage remains open. No local test execution is claimed.
+
+PR #89 was updated with the implementation, limitations, test-first failure evidence, and exact-head CI results. It remains open and unmerged pending independent review and repository-owner branch protection.
+
+### Current repository state
+
+- Main: `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`; `protected=false`; branch protection read remains inaccessible to the connected integration and the rulesets collection is empty.
+- PR #86 tracker: `f5d116f47e847c56915b3a46ce5a5295a1a80208` before this tracker update.
+- PR #87 auth scopes: `775a34ba03659500fb2f9b14bfadf104fa5fb5e1`.
+- PR #88 local VQE: `8cc953b559a669d6a914ad85d443ac7ff504656c`.
+- PR #89 evidence ledger/recovery: `c6aa1dd27b83201216e2a79ba4051da246de4637`.
+- PR #90 FHIR/OMOP: `5b535117af0c22377cf7c0a01e3a033037f2bf1b` (draft).
+- PR #91 distribution security: `f9963e1a46948d7cf1d2920cf7e03b624e02734b`.
+- PRs #86–#91 remain open; no independent reviews have been submitted. No merge or protection bypass was attempted.
+
+### Next bounded actions
+
+1. Add direct Windows Python 3.11 tests for the evidence-ledger backup/restore module; package its cryptography dependency only if the offline workstation actually exposes this feature.
+2. Provide a safe interactive local CLI (passphrase prompt, never command-line/environment plaintext) if operator usability requires it.
+3. Design a separate allowlisted workstation-state backup/restore format; do not expand the ledger-only archive into a general patient-data backup.
+4. Add synthetic upgrade/rollback and backup-restore drills, including evidence-ledger head comparison.
+5. Obtain independent PR reviews and repository-owner branch protections before any merge.
