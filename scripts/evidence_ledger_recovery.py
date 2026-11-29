@@ -30,7 +30,7 @@ class _SafeArgumentParser(argparse.ArgumentParser):
 
     def error(self, _message: str) -> None:
         self.print_usage(sys.stderr)
-        self.exit(2, "Error: invalid command-line arguments; see --help.\\n")
+        self.exit(2, "Error: invalid command-line arguments; see --help.\n")
 
 
 def _parser() -> argparse.ArgumentParser:
