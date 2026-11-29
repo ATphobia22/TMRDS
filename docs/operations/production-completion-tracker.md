@@ -1257,3 +1257,33 @@ Both newly built artifacts were downloaded into the execution environment. Their
 Both manifests identify the exact documentation source commit `a661259d6c4ead37b2be8dc3eba7899ccde779e2`, correct platform target, and research-only declarations. These remain unsigned CI research-preview wheelhouses, not publisher-authenticated releases or standalone installers. No private key was created or used.
 
 The prior tracker head `3f9e41b702cb52dc3fcbeced01502081e4169580` passed **13/13** checks, including its OHIF research build. This appended checkpoint is a new tracker commit and must complete its own exact-head checks before it is called verified.
+
+### Checked metadata JSON reads — 2026-11-29 12:50 UTC
+
+PR #91 now closes a separate pathname-replacement window in the distribution manifest and signature-envelope reader. The prior `_load_json_file` checked a pathname and then reopened it with `Path.read_text()`. The new bounded reader opens once, rejects symlinks/reparse points, non-regular files, hard links and oversized metadata, compares device/inode/type/link-count/size/mtime/ctime before and after the read, and rechecks the path identity. POSIX requires `O_NOFOLLOW`; Windows uses opened-handle and post-read identity checks, with ACL enforcement still assigned to the operator.
+
+Signature verification now loads the manifest once and uses the same parsed manifest object for inventory validation and Ed25519 verification. Signing also validates the private-key location before inventory validation, preserving the existing rule that a key inside the package is rejected before unrelated package-inventory errors.
+
+Test-first and implementation sequence:
+- `f3185591093e4f52a8eced6854cdfed69d3ec099` — added manifest/signature symlink-swap and hard-link regression tests.
+- Red-phase TMRDS CI run `46263798052`: **692 passed, 28 skipped, 16 deselected, 1 failed, 58 subtests passed**. The signature-envelope symlink replacement was accepted by the old pathname reader, so the new regression failed as expected.
+- `779ce0e7a205bd6c74f4d9a6358150f0d17c8ef6` — checked-descriptor metadata reader, single-manifest-object verification, and operator documentation. Its first CI run exposed an ordering regression in the pre-existing private-key-outside-package test; the key-location check had to remain before package inventory validation.
+- `9f9ddacd2feb758956fbfb71bb5b31ff7c357595` — restored that validation order. This is the current PR #91 head.
+
+Exact-head CI on `9f9ddacd2feb758956fbfb71bb5b31ff7c357595`: **15/15 check-runs successful** across all seven workflows. TMRDS CI run `46264209073`: **693 passed, 28 skipped, 16 deselected, 1 warning, 58 subtests passed**. QRCE offline run `46264209100`: local policy **101 passed, 4 skipped**; Windows packaging **116 passed, 9 skipped**; Linux packaging **125 passed**. Both Python 3.11 no-index clean-install checks returned `offline_install_verified_unsigned_preview`. Security/interoperability, CodeQL, supply-chain audit, offline specialist workstation, synthetic imaging, MONAI metrics, public documents and OHIF research build all succeeded.
+
+#### New exact-head distribution artifacts — source `9f9ddacd2feb758956fbfb71bb5b31ff7c357595`
+
+Both artifacts were downloaded and independently inspected in the execution environment. Their computed ZIP SHA-256 values match GitHub artifact metadata; CRC checks pass; each archive contains 50 entries; all 49 manifest inventory entries match their actual file sizes and hashes; and all nine CycloneDX wheel-component hashes match the actual wheel bytes.
+
+- Windows x64 / Python 3.11: artifact **15311054210**, **54,494,043 bytes**, SHA-256 **5121d09c22058557a8dbb5b6fd1f6792f18cdba144394ba4c17894ed99ad3577**, expires **2026-12-06T12:50:18Z**. [Artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46264209100/artifacts/15311054210)
+- Linux x86_64 / Python 3.11: artifact **15310994244**, **64,123,487 bytes**, SHA-256 **909e7bcd21349ad3249a0c90945208c8b0b7ddec46981c26200de1909b9f6069**, expires **2026-12-06T12:49:31Z**. [Artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46264209100/artifacts/15310994244)
+
+Both manifests identify the exact source commit and correct platform target. Claims remain `research_only=true`, `clinical_validation_completed=false`, `clinical_efficacy_claimed=false`, and `quantum_advantage_claimed=false`. Both are unsigned CI research-preview wheelhouses, not publisher-authenticated releases or standalone installers. No private key was created or used.
+
+#### Current integration gate
+
+Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`. PRs #86–#91 remain open and unmerged. The latest inspection found zero submitted independent reviews across all six PRs. Main reports `protected=false`; the repository rulesets collection is empty. No merge or protection bypass was attempted. The tracker commit appended in this section must pass its own exact-head CI before this checkpoint is marked verified.
+
+No PHI transfer, live EHR write, paid service/hardware job, credential change, or public release publication occurred.
+
