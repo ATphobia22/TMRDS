@@ -5,7 +5,6 @@ import base64
 import csv
 import hashlib
 import io
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -70,10 +69,7 @@ def test_unsigned_preview_requires_explicit_opt_in(tmp_path):
     package.mkdir()
     with pytest.raises(verifier.OfflineInstallError, match="explicit preview opt-in"):
         verifier._verify_package_trust(
-            package,
-            allow_unsigned_preview=False,
-            public_key=None,
-            expected_fingerprint=None,
+            package, allow_unsigned_preview=False, public_key=None, expected_fingerprint=None,
         )
 
 
@@ -83,10 +79,26 @@ def test_signed_package_requires_independent_key_and_fingerprint(tmp_path):
     (package / "DISTRIBUTION-MANIFEST.sig.json").write_text("{}", encoding="utf-8")
     with pytest.raises(verifier.OfflineInstallError, match="trusted public key"):
         verifier._verify_package_trust(
-            package,
-            allow_unsigned_preview=False,
-            public_key=None,
-            expected_fingerprint=None,
+            package, allow_unsigned_preview=False, public_key=None, expected_fingerprint=None,
+        )
+
+
+def test_package_provenance_requires_exact_target_and_source_commit():
+    manifest = {"package": {"target": "linux-x64"}, "source_commit": "a" * 40}
+    verifier._validate_package_provenance(
+        manifest, target="linux-x64", expected_source_commit="a" * 40,
+    )
+    with pytest.raises(verifier.OfflineInstallError, match="target"):
+        verifier._validate_package_provenance(
+            manifest, target="win-x64", expected_source_commit="a" * 40,
+        )
+    with pytest.raises(verifier.OfflineInstallError, match="source commit"):
+        verifier._validate_package_provenance(
+            manifest, target="linux-x64", expected_source_commit="b" * 40,
+        )
+    with pytest.raises(verifier.OfflineInstallError, match="full lowercase Git SHA"):
+        verifier._validate_package_provenance(
+            manifest, target="linux-x64", expected_source_commit="not-a-sha",
         )
 
 
@@ -106,13 +118,8 @@ def test_network_guard_blocks_dns_and_socket_connect(tmp_path):
     ):
         with pytest.raises(verifier.OfflineInstallError, match="failed"):
             verifier._run_guarded(
-                Path(sys.executable),
-                guard,
-                fake_venv,
-                "code",
-                [probe],
-                env=env,
-                label="Network-denial probe",
+                Path(sys.executable), guard, fake_venv, "code", [probe],
+                env=env, label="Network-denial probe",
             )
 
 
@@ -120,28 +127,19 @@ def test_clean_venv_installs_only_from_verified_local_wheelhouse(tmp_path, monke
     wheelhouse, requirements = _wheelhouse(tmp_path, monkeypatch)
     venv_dir = tmp_path / "isolated-venv"
     interpreter, report = verifier.install_wheelhouse(
-        wheelhouse,
-        requirements,
-        venv_dir,
-        tmp_path / "install-network-guard",
+        wheelhouse, requirements, venv_dir, tmp_path / "install-network-guard",
     )
     assert report["status"] == "sha256_inventory_verified_not_signed"
     assert report["wheel_count"] == 1
     guard = tmp_path / "install-network-guard"
-    bootstrap = guard / "offline_bootstrap.py"
-    env = verifier._guarded_environment()
     output = verifier._run_guarded(
-        interpreter,
-        bootstrap,
-        venv_dir,
-        "code",
+        interpreter, guard / "offline_bootstrap.py", venv_dir, "code",
         [
             "import importlib.metadata, fixture_pkg; "
             "print(importlib.metadata.version('fixture-pkg')); "
             "print(fixture_pkg.VERSION)"
         ],
-        env=env,
-        label="Synthetic isolated wheel verification",
+        env=verifier._guarded_environment(), label="Synthetic isolated wheel verification",
     )
     assert output.splitlines() == ["1.0.0", "1.0.0"]
 
@@ -153,10 +151,7 @@ def test_tampered_wheel_is_rejected_before_virtual_environment_creation(tmp_path
     venv_dir = tmp_path / "must-not-exist"
     with pytest.raises(verifier.OfflineInstallError, match="integrity verification"):
         verifier.install_wheelhouse(
-            wheelhouse,
-            requirements,
-            venv_dir,
-            tmp_path / "install-network-guard",
+            wheelhouse, requirements, venv_dir, tmp_path / "install-network-guard",
         )
     assert not venv_dir.exists()
 
@@ -168,9 +163,6 @@ def test_existing_venv_destination_is_never_reused(tmp_path, monkeypatch):
     (venv_dir / "keep.txt").write_text("do not replace", encoding="utf-8")
     with pytest.raises(verifier.OfflineInstallError, match="new or empty"):
         verifier.install_wheelhouse(
-            wheelhouse,
-            requirements,
-            venv_dir,
-            tmp_path / "install-network-guard",
+            wheelhouse, requirements, venv_dir, tmp_path / "install-network-guard",
         )
     assert (venv_dir / "keep.txt").read_text(encoding="utf-8") == "do not replace"
