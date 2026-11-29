@@ -1287,3 +1287,57 @@ Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`. PRs #86–#91 remain op
 
 No PHI transfer, live EHR write, paid service/hardware job, credential change, or public release publication occurred.
 
+
+
+## Latest engineering run — 2026-11-29 13:49 UTC
+
+### Distribution package-root replacement hardening
+
+A test-first regression found that `create_manifest()` validated the package-root pathname and then passed that pathname to `os.fwalk`. A concurrent rename/replacement with another real directory could redirect inventory and metadata creation to the replacement directory. This is distinct from the earlier symlink and per-file replacement checks.
+
+- Regression test commit: `c446e63bfaa8b4d0969cf61f4fee53111d64a744`.
+- The test-only head failed as expected on both TMRDS CI run `46268374452` and Security/Interoperability run `46268374447`: `test_inventory_rejects_package_root_replacement_during_walk` reported `DID NOT RAISE DistributionError`; each suite had 693 passing tests and one expected regression failure.
+- Implementation commit: `ff6ba062a8670a80c2fb6e019a343d58c0b80180`.
+- Documentation commit and final exact PR #91 head: `f9963e1a46948d7cf1d2920cf7e03b624e02734b`.
+
+On POSIX, package operations now open the canonical parent path component-by-component with `O_NOFOLLOW | O_DIRECTORY`, pin the package root by a directory descriptor, walk using `os.fwalk(".", dir_fd=root_fd)`, read manifest/signature metadata relative to the pinned root, and create new metadata with descriptor-relative exclusive/no-follow opens. The path is re-opened without following links and compared with the pinned directory identity before inventory completion and after package operations. A path replacement cannot redirect POSIX inventory or metadata writes to a different directory; operations fail if the supplied path no longer names the pinned root. Windows remains path-based with before/after directory identity checks and operator ACL requirements; it does not claim equivalent directory-relative kernel-handle protection.
+
+### Final exact-head verification — `f9963e1a46948d7cf1d2920cf7e03b624e02734b`
+
+All seven PR-triggered workflows completed successfully on the exact final head:
+
+- TMRDS CI `46269085500`: **694 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**; focused IBM adapter/job-ledger tests **23 passed, 19 subtests passed**; Docker build and API liveness passed.
+- Security and Interoperability `46269085514`: **694 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**.
+- CodeQL `46269085506`: Python and GitHub Actions analyses succeeded.
+- Supply Chain Security `46269085516`: dependency review and locked dependency audits succeeded.
+- Offline Specialist Workstation `46269085503`: passed.
+- QRCE Offline Workstation Real Integrations `46269085510`: local policy passed; Windows packaging **116 passed, 10 skipped**; Linux packaging **126 passed**. Both offline installation checks succeeded.
+- Synthetic Imaging Tools `46269085512`: synthetic imaging, public documents, MONAI metrics and OHIF research build all passed.
+
+### New exact-head artifacts — downloaded and independently inspected
+
+GitHub artifact metadata and downloaded ZIP bytes matched exactly:
+
+| Platform | Artifact ID | Bytes | SHA-256 | Expires |
+|---|---:|---:|---|---|
+| Windows x64 / Python 3.11 | `15312923816` | 54,495,938 | `67338b7e222334fc1c79fcc32157f1fd1318daffd53af90afa7d0f4e64c19826` | 2026-12-06 13:47:05 UTC |
+| Linux x86_64 / Python 3.11 | `15312834264` | 64,125,383 | `6ee14569acd726e80a9c4d7ae04bf7f3aefe2f8176c207d5999989fd0211a290` | 2026-12-06 13:45:46 UTC |
+
+- [Windows artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46269085510/artifacts/15312923816)
+- [Linux artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46269085510/artifacts/15312834264)
+
+Both ZIPs were downloaded through the GitHub artifact endpoint into the execution container. Independent checks: GitHub digest match, ZIP CRC, 50 archive entries, all 49 manifest inventory records (sizes and SHA-256), correct source commit and platform target, nine CycloneDX 1.6 components, and all nine SBOM wheel hashes matched to actual wheel bytes. The packaged `distribution_signing.py verify-manifest` command exited 0 for both and returned `inventory_verified_not_signed`. The manifest keeps `research_only=true`, `clinical_validation_completed=false`, `clinical_efficacy_claimed=false`, and `quantum_advantage_claimed=false`.
+
+These remain unsigned CI research-preview wheelhouses, not standalone native installers or publisher-authenticated releases. The GitHub artifact digest is an integrity check, not publisher authentication. No private signing key was generated or used.
+
+### Repository and merge gate
+
+Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`. PRs #86–#91 remain open; current PR #91 head is `f9963e1a46948d7cf1d2920cf7e03b624e02734b`. Review APIs still return no independent review submissions for PRs #86–#91. Main remains unprotected; issue #28 is open and requires a repository administrator to configure branch rules. Issue #27 remains open for independent privacy/security/clinical-safety and intended-use evidence. No PR was merged.
+
+### Next bounded actions
+
+1. Obtain independent review and owner-configured branch protections before any merge.
+2. Continue clean-host install, upgrade, rollback and backup/restore validation on independently provisioned Windows/Linux hosts.
+3. Complete operator-controlled Ed25519 signing and independent public-key fingerprint distribution without generating or changing credentials in automation.
+4. Audit the Windows path-based root identity and ACL boundary separately; do not claim POSIX descriptor-relative equivalence.
+5. Continue PR #87–#90 review and compatibility integration only after human approvals.
