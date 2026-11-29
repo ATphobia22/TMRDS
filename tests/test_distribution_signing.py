@@ -365,3 +365,33 @@ def test_metadata_reader_rejects_hard_linked_manifest(tmp_path: Path) -> None:
     with pytest.raises(DistributionError, match="hard link"):
         verify_manifest(root)
 
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX directory-descriptor semantics required")
+def test_inventory_rejects_package_root_replacement_during_walk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A package-root rename/replacement must not redirect inventory or metadata writes."""
+    root = _package(tmp_path)
+    replacement = tmp_path / "replacement-package"
+    replacement.mkdir()
+    (replacement / "README.md").write_text("attacker-controlled replacement\\n", encoding="utf-8")
+    original = tmp_path / "original-package"
+    original_fwalk = os.fwalk
+    replaced = False
+
+    def replace_root_before_walk(top, *args, **kwargs):
+        nonlocal replaced
+        if not replaced and top == "." and kwargs.get("dir_fd") is not None:
+            os.rename(root, original)
+            os.rename(replacement, root)
+            replaced = True
+        yield from original_fwalk(top, *args, **kwargs)
+
+    monkeypatch.setattr(os, "fwalk", replace_root_before_walk)
+    with pytest.raises(DistributionError, match="root|directory|changed"):
+        _create(root)
+
+    assert replaced, "the regression must replace the path after its descriptor is opened"
+    assert not (root / "DISTRIBUTION-MANIFEST.json").exists()
+    assert not (original / "DISTRIBUTION-MANIFEST.json").exists()
