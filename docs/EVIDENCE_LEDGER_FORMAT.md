@@ -95,6 +95,6 @@ The CLI is source-checkout-only at this checkpoint. It has not yet been added to
 
 ## Windows recovery regression job
 
-The dedicated workflow `.github/workflows/evidence-ledger-recovery-windows.yml` runs the ledger integrity, encrypted backup/restore, and CLI regression suites on Windows x64 with Python 3.11. It installs the pinned `cryptography==50.0.2` and `pytest==9.2.0` wheels and invokes the CLI help entry point. Symlink tests may be skipped only when the runner cannot create the required link; this is reported by pytest and is not treated as equivalent to a passing symlink test.
+The `windows-evidence-ledger-recovery` job in the existing `.github/workflows/ci.yml` runs the ledger integrity, encrypted backup/restore, and CLI regression suites on Windows x64 with Python 3.11. It installs the pinned `cryptography==50.0.2` and `pytest==9.2.0` wheels and invokes the CLI help entry point. Symlink tests may be skipped only when the runner cannot create the required link; this is reported by pytest and is not treated as equivalent to a passing symlink test.
 
 These hosted tests establish Windows Python behavior for synthetic operational ledgers. They do not establish NTFS ACL policy, endpoint protection, full workstation backup, recovery-point objectives, or disaster-recovery readiness.
