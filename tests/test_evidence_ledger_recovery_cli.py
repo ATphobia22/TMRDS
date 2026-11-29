@@ -122,3 +122,17 @@ def test_insecure_echo_fallback_is_rejected_before_backup_io(tmp_path, monkeypat
     assert "echo disabled" in captured.err
     assert PASSPHRASE not in captured.out + captured.err
     assert not archive.exists()
+
+def test_unknown_argument_does_not_echo_possible_passphrase(tmp_path, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main([
+            "backup",
+            "--source", str(tmp_path / "ledger.jsonl"),
+            "--output", str(tmp_path / "ledger.tmrdsbak"),
+            "--passphrase", PASSPHRASE,
+        ])
+    captured = capsys.readouterr()
+    assert exit_info.value.code == 2
+    assert "invalid command-line arguments" in captured.err
+    assert PASSPHRASE not in captured.out + captured.err
+    assert not (tmp_path / "ledger.tmrdsbak").exists()
