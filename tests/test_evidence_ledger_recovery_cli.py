@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import warnings
 from pathlib import Path
 
 import pytest
@@ -105,3 +106,19 @@ def test_cli_help_does_not_offer_plaintext_passphrase_argument(capsys):
     assert "--source" in help_text
     assert "--output" in help_text
     assert "--passphrase" not in help_text
+
+def test_insecure_echo_fallback_is_rejected_before_backup_io(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "ledger.jsonl"
+    _ledger(source)
+    archive = tmp_path / "ledger.tmrdsbak"
+
+    def echo_fallback(_prompt):
+        warnings.warn("terminal echo cannot be disabled", cli.getpass.GetPassWarning)
+        return PASSPHRASE
+
+    monkeypatch.setattr(cli.getpass, "getpass", echo_fallback)
+    assert cli.main(["backup", "--source", str(source), "--output", str(archive)]) == 2
+    captured = capsys.readouterr()
+    assert "echo disabled" in captured.err
+    assert PASSPHRASE not in captured.out + captured.err
+    assert not archive.exists()
