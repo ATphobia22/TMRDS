@@ -75,7 +75,7 @@ The regression suite in tests/test_evidence_ledger_backup.py uses synthetic ledg
 
 ## Interactive local recovery CLI
 
-The source-checkout utility `scripts/evidence_ledger_recovery.py` wraps the backup/restore functions without accepting secrets in command-line arguments or environment variables. It uses the terminal's non-echoing `getpass` prompt; backup requires a second confirmation prompt. The command prints a non-secret JSON verification report only.
+The source-checkout utility `scripts/evidence_ledger_recovery.py` wraps the backup/restore functions without accepting secrets in command-line arguments or environment variables. It uses the terminal's non-echoing `getpass` prompt; a `GetPassWarning` echo fallback is treated as an error, and backup requires a second confirmation prompt. The command prints a non-secret JSON verification report only.
 
 Create a backup:
 
