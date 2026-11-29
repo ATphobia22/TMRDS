@@ -520,6 +520,7 @@ def verify_and_extract_artifact(
         raise ArtifactVerificationError("output parent directory must already exist") from exc
     if not parent.is_dir():
         raise ArtifactVerificationError("output parent must be a directory")
+    _validate_output_parent_security(parent)
     target = parent / raw_output.name
     if target.exists() or target.is_symlink():
         raise ArtifactVerificationError("output directory already exists; refusing to overwrite")
