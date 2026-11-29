@@ -290,7 +290,7 @@ def test_key_reader_rejects_symlink_swap_after_lstat(
         return result
 
     monkeypatch.setattr(Path, "lstat", replace_after_lstat)
-    with pytest.raises(DistributionError, match="unsafe|cannot be read|no-follow"):
+    with pytest.raises(DistributionError, match="unsafe|cannot be read|opened without following|no-follow"):
         _read_key(key_path, private=False)
     assert swapped
     assert key_path.is_symlink()
