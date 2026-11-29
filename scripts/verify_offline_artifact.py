@@ -189,6 +189,32 @@ def _inspect_archive(
     return selected, total
 
 
+def _publish_staging_directory(staging: Path, target: Path) -> None:
+    """Publish verified files without replacing a destination created after preflight.
+
+    The exclusive mkdir reserves the final name. On POSIX the reserved directory
+    remains owner-only while its top-level entries are moved into place.
+    """
+    try:
+        target.mkdir(mode=0o700 if os.name == "posix" else 0o777)
+    except FileExistsError as exc:
+        raise ArtifactVerificationError(
+            "output directory appeared during extraction"
+        ) from exc
+
+    try:
+        for child in staging.iterdir():
+            os.rename(child, target / child.name)
+        staging.rmdir()
+        if os.name == "posix":
+            target.chmod(0o755)
+    except OSError as exc:
+        shutil.rmtree(target, ignore_errors=True)
+        raise ArtifactVerificationError(
+            "verified artifact could not be published without overwriting output"
+        ) from exc
+
+
 def verify_and_extract_artifact(
     archive_path: Path,
     expected_sha256: str,
@@ -295,9 +321,7 @@ def verify_and_extract_artifact(
                     after_digest, _ = _hash_stream(stream, maximum=max_archive_bytes)
                     if not hmac.compare_digest(after_digest, expected_sha256.casefold()):
                         raise ArtifactVerificationError("artifact archive changed during extraction")
-                    if target.exists() or target.is_symlink():
-                        raise ArtifactVerificationError("output directory appeared during extraction")
-                    os.rename(staging, target)
+                    _publish_staging_directory(staging, target)
                     staging = None
                 finally:
                     if staging is not None:
