@@ -533,3 +533,86 @@ Independent checks:
 3. Add clean-host artifact-download and offline-install validation after the current distribution PR is reviewed; keep the trusted ZIP digest and publisher signature as separate verification layers.
 4. Keep macOS/ARM64 unsupported until matching wheel profiles and clean-host tests exist.
 5. Continue with one uncovered release gate at a time; do not duplicate the existing signing/SBOM/ZIP-verifier work.
+
+
+## Latest engineering run — 2026-11-29 01:47 UTC — clean-host offline installation verification
+
+### Bounded implementation on PR #91
+
+PR #91 now includes a clean-host installation verifier for the assembled Windows/Linux Python 3.11 research packages.
+
+New files:
+- \`scripts/verify_offline_install.py\`
+- \`tests/test_offline_install_verification.py\`
+
+Updated files:
+- \`scripts/assemble_offline_distribution.py\` — include the verifier in the explicit package allowlist.
+- \`.github/workflows/qrce-offline-workstation.yml\` — run the verifier after package inventory creation on both platforms and include its tests in the local-policy, Windows and Linux jobs.
+- \`docs/operations/portable-offline-workstation.md\`
+- \`docs/operations/ci-release-gates.md\`
+
+Implementation sequence:
+- Test-first clean-install contract: \`a37e3b5ac701a67208be9c72043d6cb973e163b3\`
+- Initial verifier: \`0e9773dbb0b0e38412123ac27b842b86f4c70ab6\`
+- Provenance regression tests: \`b7a3fa552c0e384014d5239f906dcb04a04ac329\`
+- Exact target/source-commit enforcement: \`38bd5f99771ab11022c81fc2a195c66db60fef29\`
+- Assembler, workflow and documentation integration: \`96b968ce934c8fd0b49c305e0e3ea87e8547ac4f\`
+- Lazy-load signing dependency correction: \`eabe9f1ced5adc6d86cfa05822c659ffeaef7182\`
+
+The verifier refuses unsigned packages by default; CI passes \`--allow-unsigned-preview\` explicitly. A signed package requires both a trusted Ed25519 public key and an out-of-band SHA-256 fingerprint. It also requires the manifest target and full source commit to match explicit arguments before installation.
+
+The verifier creates a temporary Python 3.11 venv, verifies the wheelhouse against the packaged pinned requirements, installs using \`pip --no-index\`, and runs \`pip check\`. It then runs workstation diagnostics, RDKit descriptors, the classical Grover statevector, and synthetic DICOM pixel-QC, FASTA, SDF, PDF and FHIR Observation readers. Python socket and DNS operations are denied before venv site-packages load; this is a Python-level regression guard, **not an OS firewall**.
+
+A first exact-head run failed during test collection because the module imported \`distribution_signing.py\` at module import time, which required cryptography in the minimal local-policy job. The verifier was corrected to lazy-load the signing module only when inventory/signature verification is actually invoked. The final exact head below passed all workflows.
+
+### Exact-head hosted verification
+
+PR #91 exact head: \`eabe9f1ced5adc6d86cfa05822c659ffeaef7182\`.
+
+All seven PR-triggered workflow runs completed successfully:
+- TMRDS CI \`46212678138\`: **658 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**. Focused IBM Quantum adapter/job-ledger tests: **23 passed, 19 subtests passed**. Docker Compose validation and container/API liveness succeeded.
+- Security and Interoperability \`46212678137\`: success.
+- CodeQL \`46212678130\`: Python and GitHub Actions analyses succeeded.
+- Supply Chain Security \`46212678165\`: dependency review and locked dependency audit succeeded.
+- Offline Specialist Workstation \`46212678133\`: success.
+- QRCE Offline Workstation Real Integrations \`46212678170\`: success. Local policy contract **72 passed, 4 skipped, 1 warning**; Linux packaging **90 passed, 1 warning**; Windows packaging **90 passed, 1 warning**. Both clean-install steps completed.
+- Synthetic Imaging Tools \`46212678123\`: all four jobs succeeded — synthetic imaging, MONAI metrics, public documents, and OHIF research build.
+
+Both platform clean-install reports returned \`offline_install_verified_unsigned_preview\`, with nine verified wheels, all four optional reader components enabled, and these smoke tests passing: isolated venv installation with no index, pip consistency, workstation doctor, RDKit descriptors, classical Grover, synthetic DICOM pixel QC, FASTA, SDF, PDF, and FHIR Observation. Reports explicitly set \`publisher_signature_verified=false\`, \`clinical_validation_completed=false\`, and \`quantum_hardware_used=false\`.
+
+### New exact-head artifacts
+
+Both GitHub Actions ZIPs were downloaded and independently checked against the artifact digests returned by GitHub. The archive digests matched, ZIP CRC validation passed, safe path/type checks passed, and the extracted package inventories/SBOMs were independently verified.
+
+| Platform | Artifact ID | Size | SHA-256 | Expiration |
+|---|---:|---:|---|---|
+| Linux x86_64 | \`15289689637\` | 64,118,771 bytes | \`5f1b04727f0196900741b3385caff59b1a750fc2be4ccce27c11764a35dca96d\` | 2026-12-06 01:47:02 UTC |
+| Windows x64 | \`15290357554\` | 54,489,307 bytes | \`75e2e5670b992195d9ddf018b97542422fe85e2a0deb4d113eab52491b456d78\` | 2026-12-06 01:47:42 UTC |
+
+- [Linux artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46212678170/artifacts/15289689637)
+- [Windows artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46212678170/artifacts/15290357554)
+
+Each archive contains 50 ZIP entries: 49 inventoried package files plus the top-level distribution manifest. Each manifest identifies source commit \`eabe9f1ced5adc6d86cfa05822c659ffeaef7182\` and the correct platform target. All 49 file sizes and SHA-256 values matched. Each SBOM contains nine CycloneDX 1.6 wheel components; component hashes match the actual wheel bytes and wheelhouse manifest. The packaged \`distribution_signing.py verify-manifest\` command returned \`inventory_verified_not_signed\` for 49 files on both extracted packages.
+
+Both artifacts remain unsigned Python wheelhouse research previews, not standalone executables or public signed releases. GitHub retention expires them on December 6, 2026; retain verified copies through an authorized distribution process if needed.
+
+### Repository integration and remaining gates
+
+- Main remains \`47739aa5f66c78b5f8a857aa365bebcf6c29bcad\`; no merge occurred.
+- PRs #86–#91 remain open; no independent review submissions were returned.
+- PR #90 remains draft.
+- Repository rulesets endpoint returned an empty list; branch-protection read returned HTTP 403 to the connected integration. Issue #28 remains an owner/admin action.
+- No signing key was generated, changed or used. Publisher signing and independent public-key fingerprint distribution remain outstanding.
+- The CI fresh-venv smoke test is not a separate clean-OS or physical offline-host installation/restore drill. That external validation remains open.
+- macOS/ARM64 packaging remains unsupported.
+- Independent privacy, security and clinical safety assessments remain outstanding.
+
+No PHI, live EHR writes, paid quantum jobs/services, credential changes or public release publication occurred. TMRDS remains research software, not a validated clinical device.
+
+### Next actionable tasks
+
+1. Obtain independent reviews and owner-configured branch protection before any merge; recheck exact candidate heads immediately before integration.
+2. Complete operator-controlled Ed25519 signing and trusted fingerprint distribution without placing keys in CI or the package.
+3. Perform a separate clean-OS offline installation, upgrade/rollback, backup and restoration drill on supported Windows/Linux hosts.
+4. Add macOS/ARM64 only if that platform is explicitly supported and receives its own pinned wheelhouse, packaging and clean-host verification.
+5. Continue one uncovered release gate at a time; do not duplicate the now-tested Windows/Linux offline-install and SBOM work.
