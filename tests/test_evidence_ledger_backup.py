@@ -206,3 +206,40 @@ def test_network_paths_and_parent_symlinks_are_rejected(tmp_path):
 
     with pytest.raises(EvidenceLedgerBackupError, match="Symlink"):
         backup_ledger(source, alias / "backup.tmrdsbak", PASSPHRASE)
+
+
+
+def test_backup_and_restore_verify_ledger_bytes_without_temporary_plaintext_files(monkeypatch, tmp_path):
+    import tempfile
+
+    source = tmp_path / "ledger.jsonl"
+    ledger = populated_ledger(source)
+    original = source.read_bytes()
+    backup = tmp_path / "ledger.tmrdsbak"
+    restored = tmp_path / "restored.jsonl"
+
+    def reject_temporary_directory(*_args, **_kwargs):
+        raise AssertionError("ledger plaintext must not be written to a temporary directory")
+
+    monkeypatch.setattr(tempfile, "TemporaryDirectory", reject_temporary_directory)
+
+    created = backup_ledger(source, backup, PASSPHRASE)
+    restored_report = restore_ledger(backup, restored, PASSPHRASE)
+
+    assert restored.read_bytes() == original
+    assert created["last_hash"] == ledger.verify()["last_hash"]
+    assert restored_report["last_hash"] == created["last_hash"]
+    assert restored_report["entry_count"] == created["entry_count"]
+
+
+def test_evidence_ledger_verify_bytes_matches_file_verification(tmp_path):
+    source = tmp_path / "ledger.jsonl"
+    ledger = populated_ledger(source)
+
+    assert EvidenceLedger.verify_bytes(source.read_bytes()) == ledger.verify()
+
+
+@pytest.mark.parametrize("payload", [None, "not-bytes", bytearray(b"")])
+def test_evidence_ledger_verify_bytes_rejects_non_bytes(payload):
+    with pytest.raises(ValueError, match="bytes"):
+        EvidenceLedger.verify_bytes(payload)
