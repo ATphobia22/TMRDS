@@ -31,9 +31,9 @@ MANIFEST_NAME = "DISTRIBUTION-MANIFEST.json"
 SIGNATURE_NAME = "DISTRIBUTION-MANIFEST.sig.json"
 MANIFEST_SCHEMA = "tmrds.distribution-manifest.v1"
 SIGNATURE_SCHEMA = "tmrds.ed25519-signature.v1"
-_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
-_SOURCE_COMMIT = re.compile(r"[0-9a-f]{40}\Z")
-_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}\Z")
+_SHA256 = re.compile(r"[0-9a-f]{64}\\Z")
+_SOURCE_COMMIT = re.compile(r"[0-9a-f]{40}\\Z")
+_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}\\Z")
 MAX_FILES = 10_000
 MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
 MAX_TOTAL_BYTES = 8 * 1024 * 1024 * 1024
@@ -56,7 +56,7 @@ def _safe_root(value: Path) -> Path:
 
 
 def _safe_relative(value: Any) -> str:
-    if not isinstance(value, str) or not value or "\\" in value or "\x00" in value or ":" in value:
+    if not isinstance(value, str) or not value or "\\\\" in value or "\\x00" in value or ":" in value:
         raise DistributionError("manifest contains an unsafe relative path")
     if value.startswith("/") or PurePosixPath(value).is_absolute():
         raise DistributionError("manifest contains an absolute path")
@@ -66,14 +66,6 @@ def _safe_relative(value: Any) -> str:
     if PurePosixPath(value).as_posix() != value:
         raise DistributionError("manifest path is not canonical")
     return value
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _canonical_json(value: dict[str, Any]) -> bytes:
@@ -89,33 +81,193 @@ def _canonical_json(value: dict[str, Any]) -> bytes:
         raise DistributionError("manifest is not canonical JSON data") from exc
 
 
-def _inventory(root: Path) -> list[dict[str, Any]]:
+def _same_file_state(left: os.stat_result, right: os.stat_result) -> bool:
+    """Compare identity and mutation-sensitive metadata for one opened file."""
+    fields = (
+        "st_dev", "st_ino", "st_mode", "st_nlink", "st_size",
+        "st_mtime_ns", "st_ctime_ns",
+    )
+    return all(getattr(left, field, None) == getattr(right, field, None) for field in fields)
+
+
+def _hash_open_file(fd: int, expected: os.stat_result, relative: str) -> tuple[str, int]:
+    """Hash an already-open descriptor and reject identity or metadata changes."""
+    opened = os.fstat(fd)
+    if not stat.S_ISREG(opened.st_mode):
+        raise DistributionError("package contains a non-regular filesystem entry")
+    if opened.st_nlink != 1:
+        raise DistributionError("package contains a hard link")
+    if not _same_file_state(expected, opened):
+        raise DistributionError("package file changed between metadata inspection and open")
+    if opened.st_size < 0 or opened.st_size > MAX_FILE_BYTES:
+        raise DistributionError("package file exceeds the supported size limit")
+
+    digest = hashlib.sha256()
+    total = 0
+    while True:
+        block = os.read(fd, 1024 * 1024)
+        if not block:
+            break
+        total += len(block)
+        if total > MAX_FILE_BYTES:
+            raise DistributionError("package file grew beyond the supported size limit")
+        digest.update(block)
+
+    after = os.fstat(fd)
+    if not _same_file_state(opened, after) or total != opened.st_size:
+        raise DistributionError("package file changed while its inventory hash was computed")
+    return digest.hexdigest(), total
+
+
+def _inventory_posix(root: Path) -> list[dict[str, Any]]:
+    """Inventory through directory descriptors; never follow a swapped path or hard link."""
+    if (
+        not hasattr(os, "fwalk")
+        or not hasattr(os, "O_NOFOLLOW")
+        or os.open not in os.supports_dir_fd
+        or os.stat not in os.supports_dir_fd
+    ):
+        raise DistributionError("descriptor-relative no-follow inventory is unavailable")
+
+    files: list[dict[str, Any]] = []
+    total = 0
+    flags = (
+        os.O_RDONLY
+        | os.O_NOFOLLOW
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+
+    def fail_walk(error: OSError) -> None:
+        raise error
+
+    try:
+        for directory, dirnames, filenames, directory_fd in os.fwalk(
+            root, topdown=True, onerror=fail_walk, follow_symlinks=False
+        ):
+            relative_directory = Path(directory).relative_to(root)
+            dirnames.sort()
+            filenames.sort()
+
+            for name in dirnames:
+                try:
+                    metadata = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                except OSError as exc:
+                    raise DistributionError("package directory could not be inspected safely") from exc
+                if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
+                    raise DistributionError("package contains a symlink or non-directory entry")
+
+            for name in filenames:
+                relative = (relative_directory / name).as_posix()
+                _safe_relative(relative)
+                try:
+                    metadata = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                except OSError as exc:
+                    raise DistributionError("package file could not be inspected safely") from exc
+                if stat.S_ISLNK(metadata.st_mode):
+                    raise DistributionError("package contains a symlink")
+                if not stat.S_ISREG(metadata.st_mode):
+                    raise DistributionError("package contains a non-regular filesystem entry")
+                if metadata.st_nlink != 1:
+                    raise DistributionError("package contains a hard link")
+
+                if relative in {MANIFEST_NAME, SIGNATURE_NAME}:
+                    continue
+
+                try:
+                    descriptor = os.open(name, flags, dir_fd=directory_fd)
+                except OSError as exc:
+                    raise DistributionError(
+                        "package file could not be opened without following links"
+                    ) from exc
+                try:
+                    digest, size = _hash_open_file(descriptor, metadata, relative)
+                    current = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                    if not _same_file_state(metadata, current):
+                        raise DistributionError("package file path changed during inventory")
+                finally:
+                    os.close(descriptor)
+
+                total += size
+                if total > MAX_TOTAL_BYTES:
+                    raise DistributionError("package exceeds the supported total size limit")
+                files.append({"path": relative, "size_bytes": size, "sha256": digest})
+                if len(files) > MAX_FILES:
+                    raise DistributionError("package contains too many files")
+    except DistributionError:
+        raise
+    except OSError as exc:
+        raise DistributionError("package tree could not be inspected safely") from exc
+
+    if not files:
+        raise DistributionError("package contains no regular files")
+    return sorted(files, key=lambda row: row["path"])
+
+
+def _is_reparse_point(metadata: os.stat_result) -> bool:
+    attribute = getattr(metadata, "st_file_attributes", 0)
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+    return bool(attribute & reparse_flag)
+
+
+def _inventory_portable(root: Path) -> list[dict[str, Any]]:
+    """Best-effort Windows inventory with opened-handle identity checks.
+
+    Windows ACLs and reparse-point policy remain an operator responsibility;
+    this function rejects visible reparse points and detects path replacement
+    by comparing lstat, opened-handle, and post-read metadata.
+    """
     files: list[dict[str, Any]] = []
     total = 0
     paths = sorted(root.rglob("*"), key=lambda item: item.relative_to(root).as_posix())
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0)
+
     for path in paths:
         relative = path.relative_to(root).as_posix()
-        if path.is_symlink():
-            raise DistributionError("package contains a symlink")
-        if path.is_dir():
+        _safe_relative(relative)
+        try:
+            before = path.lstat()
+        except OSError as exc:
+            raise DistributionError("package path could not be inspected safely") from exc
+        if stat.S_ISLNK(before.st_mode) or _is_reparse_point(before):
+            raise DistributionError("package contains a symlink or reparse point")
+        if stat.S_ISDIR(before.st_mode):
             continue
-        if not path.is_file():
+        if not stat.S_ISREG(before.st_mode):
             raise DistributionError("package contains a non-regular filesystem entry")
+        if before.st_nlink != 1:
+            raise DistributionError("package contains a hard link")
         if relative in {MANIFEST_NAME, SIGNATURE_NAME}:
             continue
-        _safe_relative(relative)
-        size = path.stat(follow_symlinks=False).st_size
-        if size < 0 or size > MAX_FILE_BYTES:
-            raise DistributionError("package file exceeds the supported size limit")
+
+        try:
+            descriptor = os.open(path, flags)
+        except OSError as exc:
+            raise DistributionError("package file could not be opened safely") from exc
+        try:
+            digest, size = _hash_open_file(descriptor, before, relative)
+            after = path.lstat()
+            if stat.S_ISLNK(after.st_mode) or _is_reparse_point(after) or not _same_file_state(before, after):
+                raise DistributionError("package file path changed during inventory")
+        finally:
+            os.close(descriptor)
+
         total += size
         if total > MAX_TOTAL_BYTES:
             raise DistributionError("package exceeds the supported total size limit")
-        files.append({"path": relative, "size_bytes": size, "sha256": _sha256(path)})
+        files.append({"path": relative, "size_bytes": size, "sha256": digest})
         if len(files) > MAX_FILES:
             raise DistributionError("package contains too many files")
+
     if not files:
         raise DistributionError("package contains no regular files")
     return files
+
+
+def _inventory(root: Path) -> list[dict[str, Any]]:
+    if os.name == "posix":
+        return _inventory_posix(root)
+    return _inventory_portable(root)
 
 
 def _write_new(path: Path, payload: bytes, *, mode: int = 0o644) -> None:
