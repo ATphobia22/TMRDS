@@ -294,3 +294,74 @@ def test_key_reader_rejects_symlink_swap_after_lstat(
         _read_key(key_path, private=False)
     assert swapped
     assert key_path.is_symlink()
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX O_NOFOLLOW symlink semantics required")
+def test_manifest_reader_rejects_symlink_swap_after_lstat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A manifest path replaced after lstat must not be followed during JSON loading."""
+    root = _package(tmp_path)
+    _create(root)
+    manifest_path = root / "DISTRIBUTION-MANIFEST.json"
+    outside = tmp_path / "outside-manifest.json"
+    outside.write_bytes(manifest_path.read_bytes())
+    original_lstat = Path.lstat
+    swapped = False
+
+    def replace_after_lstat(path: Path, *args, **kwargs):
+        nonlocal swapped
+        result = original_lstat(path, *args, **kwargs)
+        if path == manifest_path and not swapped:
+            manifest_path.unlink()
+            manifest_path.symlink_to(outside)
+            swapped = True
+        return result
+
+    monkeypatch.setattr(Path, "lstat", replace_after_lstat)
+    with pytest.raises(DistributionError, match="symlink|changed|unsafe|without following"):
+        verify_manifest(root)
+    assert swapped
+    assert manifest_path.is_symlink()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX O_NOFOLLOW symlink semantics required")
+def test_signature_reader_rejects_symlink_swap_after_lstat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A signature envelope path replaced after lstat must not be followed."""
+    root = _package(tmp_path)
+    _create(root)
+    private_path, public_path, fingerprint = _keypair(tmp_path / "keys")
+    sign_manifest(root, private_path)
+    signature_path = root / "DISTRIBUTION-MANIFEST.sig.json"
+    outside = tmp_path / "outside-signature.json"
+    outside.write_bytes(signature_path.read_bytes())
+    original_lstat = Path.lstat
+    swapped = False
+
+    def replace_after_lstat(path: Path, *args, **kwargs):
+        nonlocal swapped
+        result = original_lstat(path, *args, **kwargs)
+        if path == signature_path and not swapped:
+            signature_path.unlink()
+            signature_path.symlink_to(outside)
+            swapped = True
+        return result
+
+    monkeypatch.setattr(Path, "lstat", replace_after_lstat)
+    with pytest.raises(DistributionError, match="symlink|changed|unsafe|without following"):
+        verify_distribution(root, public_path, fingerprint)
+    assert swapped
+    assert signature_path.is_symlink()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX hard-link semantics required")
+def test_metadata_reader_rejects_hard_linked_manifest(tmp_path: Path) -> None:
+    """A metadata file with an external hard-link alias is not a stable trust input."""
+    root = _package(tmp_path)
+    _create(root)
+    manifest_path = root / "DISTRIBUTION-MANIFEST.json"
+    os.link(manifest_path, tmp_path / "outside-manifest-link.json")
+    with pytest.raises(DistributionError, match="hard link"):
+        verify_manifest(root)
+
