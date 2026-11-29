@@ -1037,3 +1037,49 @@ Fresh GitHub inspection:
 3. Perform operator-managed Ed25519 signing with the public-key fingerprint distributed through an independent trusted channel.
 4. Continue PR integration only after approval and exact-head verification.
 5. Complete independent privacy/security and intended-use/clinical-safety assessments before any clinical promotion.
+### Forged ZIP EOCD entry-count preflight — 2026-11-29
+
+PR #91 received a follow-up archive-verifier hardening after a targeted review of the pre-parser resource bound. The prior preflight trusted the EOCD-declared entry count when deciding whether the zipfile.ZipFile parser could run. A crafted archive could under-report that count while retaining more central-directory file records. The existing 16 MiB central-directory byte cap bounded the raw input, but the declared-count check did not enforce the intended record-count limit before ZipInfo allocation.
+
+### Test-first evidence
+
+- Regression-test commit: **b156e4cc8a55b118638890c7c11551959d4a2379**.
+- A fixture escape correction was committed as **f530bfd0644b8c6376367f423b61b020d3541699**; the first run exposed that test-fixture error, not a product-code failure.
+- Corrected red-phase QRCE run **46248983106** failed the two new tests because the existing implementation invoked zipfile.ZipFile before detecting the mismatch/actual record count. The log showed **94 passed, 4 skipped, 2 failed**. The test monkeypatch verified that parser construction was reached unexpectedly.
+- Per-entry ZIP64-extra regression commit: **ffcbf6fb8eae89b5f4b56669ea426bc0a5ac69c0**.
+
+### Implementation
+
+- Raw classic central-directory scanner implementation: **9610d05a076d8b72d0d11a65e4259b2a9b4d1399**.
+- Binary ZIP-signature correction: **57fccc4d6ed1c51cae57dd2514360f4ea1906c3b**.
+- Operator documentation: **04236b1758998c34d43435faf9645fbae161c9e3**.
+- Exact PR #91 head: **04236b1758998c34d43435faf9645fbae161c9e3**.
+
+The preflight now scans the bounded raw central directory using the 46-byte classic file-header structure before constructing ZipFile. It validates each record's filename/extra/comment bounds, validates extra-field framing, rejects per-entry ZIP64 sentinels and ZIP64 extra-field ID 0x0001, stops immediately if actual records exceed 2 * max_files + 1024, and requires the actual record count to equal the EOCD declaration. The post-parser count comparison remains as defense in depth. Multi-disk and ZIP64 archives remain intentionally unsupported.
+
+### Exact-head verification — 04236b1758998c34d43435faf9645fbae161c9e3
+
+All seven PR-triggered workflows completed successfully; all **14/14 workflow jobs** passed:
+
+- TMRDS CI run **46249357644**: **683 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**. Focused IBM adapter/job-ledger tests: **23 passed, 19 subtests passed**.
+- Security and Interoperability **46249357649**: success.
+- CodeQL **46249357675**: Python and GitHub Actions analyses succeeded.
+- Supply Chain Security **46249357674**: locked dependency audit and dependency review succeeded.
+- Offline Specialist Workstation **46249357647**: success.
+- QRCE Offline Workstation Real Integrations **46249357653**: local policy **97 passed, 4 skipped, 1 warning**; Linux and Windows packaging jobs succeeded. Both clean offline-install reports returned offline_install_verified_unsigned_preview.
+- Synthetic Imaging Tools **46249357659**: synthetic imaging, public documents, MONAI metrics and OHIF research build all succeeded.
+
+### New exact-head artifacts — independently downloaded and inspected
+
+- Windows x64 / Python 3.11: artifact **15305635270**, **54,490,590 bytes**, SHA-256 **7239403dc9a1c39fb995d1e8a61835af7ce42dd7595ee61e90cd372c02a61f28**, expires **2026-12-06T09:51:56Z**. [Artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46249357653/artifacts/15305635270)
+- Linux x86_64 / Python 3.11: artifact **15305237761**, **64,120,052 bytes**, SHA-256 **2cf5807c809745cc9d10dcc80c85d97901b8b8309c7c57d6b16a85da5c2c2cdd**, expires **2026-12-06T09:51:16Z**. [Artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46249357653/artifacts/15305237761)
+
+Both artifacts were downloaded into the execution container. Independent SHA-256 values matched GitHub artifact metadata; ZIP CRC checks passed; each archive has 50 entries. Each extracted package manifest inventories 49 files and all 49 file sizes/hashes independently matched. Each CycloneDX 1.6 SBOM has nine components; all nine wheel hashes matched actual wheel bytes on both platforms. Both packaged distribution_signing.py verify-manifest commands returned inventory_verified_not_signed. Both manifests identify exact source commit 04236b1758998c34d43435faf9645fbae161c9e3, correct platform target, research_only=true, and false clinical-validation/efficacy and quantum-advantage claims.
+
+**Signing/release state:** packages remain unsigned CI research-preview wheelhouses, not publisher-authenticated releases or standalone native installers. No publisher private key was created or used.
+
+### Current integration and remaining gates
+
+Main remains 47739aa5f66c78b5f8a857aa365bebcf6c29bcad. PRs #86–#91 remain open and unmerged; review submissions remain absent. Main branch protection and required rulesets are not demonstrated. No merge, PHI transfer, live EHR write, paid service, paid quantum hardware job, credential change, publisher signing, or public release publication occurred.
+
+Next actions remain: obtain independent human review and owner-configured branch protection; complete separate clean-host Windows/Linux installation, upgrade, rollback, backup and restoration drills; perform operator-managed Ed25519 signing with independently distributed trust material; and complete independent privacy/security and intended-use/clinical-safety assessments before any clinical promotion.
