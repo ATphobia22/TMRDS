@@ -25,12 +25,14 @@ import zipfile
 import zlib
 from typing import Any
 
-_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+_SHA256 = re.compile(r"[0-9a-f]{64}\\Z")
 _DRIVE_PREFIX = re.compile(r"^[A-Za-z]:")
 _WINDOWS_RESERVED = {
-    "CON", "PRN", "AUX", "NUL",
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
     *(f"COM{i}" for i in range(1, 10)),
     *(f"LPT{i}" for i in range(1, 10)),
+    *(f"COM{digit}" for digit in ("¹", "²", "³")),
+    *(f"LPT{digit}" for digit in ("¹", "²", "³")),
 }
 _CHUNK_SIZE = 1024 * 1024
 DEFAULT_MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
@@ -72,8 +74,8 @@ def _safe_archive_path(name: str, mode: int) -> tuple[tuple[str, ...], bool]:
     if (
         not isinstance(name, str)
         or not name
-        or "\x00" in name
-        or "\\" in name
+        or "\\x00" in name
+        or "\\\\" in name
         or name.startswith("/")
         or _DRIVE_PREFIX.match(name)
     ):
