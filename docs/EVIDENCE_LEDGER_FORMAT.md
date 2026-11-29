@@ -35,3 +35,39 @@ For stronger audit evidence, export and sign the ledger head in a separately con
 Never put PHI, patient identifiers, free-text clinical notes, genomic values, raw FHIR resources, credentials, or patient-linked packet hashes into this generic ledger. Keep private clinical context in an explicitly authorized, access-controlled local data store with encryption, retention, and deletion controls. The QRCE research orchestrator writes operational counts only; its patient reference, problem description, and packet hash are excluded from the ledger.
 
 Newly created ledger files use restrictive owner-only permissions where supported. Existing file permissions, host encryption, backups, access controls, retention, and deletion remain operator responsibilities. The ledger is local by default and performs no network transmission.
+
+## Encrypted local backup and restore (format TMRDS-ELB1)
+
+```python
+from getpass import getpass
+from engines.evidence_ledger_backup import backup_ledger, restore_ledger
+
+secret = getpass("Recovery passphrase: ")
+backup_ledger(
+    "data/research/evidence_ledger.jsonl",
+    "recovery/evidence-ledger.tmrdsbak",
+    secret,
+)
+# Restore only to a new path; existing targets are never overwritten.
+restore_ledger(
+    "recovery/evidence-ledger.tmrdsbak",
+    "recovery/restored-evidence-ledger.jsonl",
+    secret,
+)
+```
+
+The engines/evidence_ledger_backup.py module implements a bounded, local-only encrypted backup for the generic operational evidence ledger. It is not a general workstation/profile backup and must not be used to package patient records, DICOM studies, genomic files, credentials, or other clinical data.
+
+- Format identifier: TMRDS-ELB1; unknown versions and KDF parameters are rejected.
+- Encryption: AES-256-GCM with a 96-bit random nonce and authenticated header.
+- Key derivation: PBKDF2-HMAC-SHA256, 600,000 iterations, 128-bit random salt.
+- Maximum plaintext ledger size: 64 MiB. The format has a fixed header and authenticated ciphertext/tag.
+- A passphrase of at least 12 characters is required for compatibility; operators should use a randomly generated, unique passphrase of at least 20 characters and store it in an approved local password manager. The passphrase is never stored in the archive. There is no recovery path if it is lost.
+- Backup reads a single-link regular local file, rejects network paths, symlinks/reparse points and symlinked parent components, and verifies the exact captured ledger bytes using EvidenceLedger.verify() before encryption.
+- Restore authenticates/decrypts before creating a destination, verifies the ledger chain, creates a new owner-restricted file where POSIX permissions apply, then re-reads and verifies the restored bytes and ledger head. Existing destinations are refused; no overwrite mode exists.
+- POSIX reads/writes use descriptor-relative parent traversal and no-follow opens where supported. Windows checks reparse points and opened-handle/path identity, but inherited NTFS ACLs remain the operator's responsibility.
+- The backup and restore results explicitly report publisher_signature_verified=false. Passphrase-based authenticated encryption is not an Ed25519 publisher signature, trusted timestamp, immutable backup, or independent provenance anchor.
+- patient_data_presence_assessed=false means the module does not inspect or classify ledger contents. The generic ledger contract prohibits PHI; operators must not put PHI into it.
+- Temporary verification uses a private temporary directory and restrictive file creation mode where supported. Host encryption, access control, retention, off-host recovery custody and deletion remain operator responsibilities.
+
+The regression suite in tests/test_evidence_ledger_backup.py uses synthetic ledger entries. It covers v2 and legacy-prefix preservation, empty ledgers, wrong passphrases, ciphertext tampering, corrupt source rejection, overwrite refusal, short passphrases, symlinks, hard links, network paths and parent symlinks. These tests establish software behavior only; they do not establish recovery-point objectives, disaster-recovery readiness, clinical-data backup suitability, or regulatory compliance.
