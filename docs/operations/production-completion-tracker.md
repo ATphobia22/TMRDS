@@ -881,3 +881,87 @@ Independent inspection found: GitHub artifact digest matches; ZIP CRC passes; 50
 3. Perform separate clean-host Windows/Linux installation, upgrade, rollback, backup and restoration drills.
 4. Continue integration of authentication, evidence ledger, VQE and FHIR/OMOP PRs only after review and exact-head verification.
 5. Complete independent privacy/security and intended-use/clinical-safety assessment before any clinical promotion.
+
+
+## Distribution-security checkpoint — 2026-11-29 07:50 UTC
+
+**Scope:** PR #91 only; TMRDS / QRCE offline research distribution. Main remains unchanged.
+
+### New archive time-of-check/time-of-use correction
+
+The pre-extraction verifier previously hashed an opened archive stream, rewound that same stream, and then parsed/extracted from it. A concurrent process with write access to the archive could modify bytes after the initial SHA-256 check but before or during ZIP member reads. A later rehash detected ordinary mutation after extraction, but the verifier was still consuming bytes from a mutable source during the operation.
+
+The verifier now:
+
+- Opens the archive once with the existing regular-file and no-follow checks where supported.
+- Copies the opened stream into a private temporary file beneath the already-resolved output parent while computing SHA-256 over the exact copied bytes.
+- Requires the copied byte count to equal the original file's initial fstat size and compares the snapshot digest with the independently supplied expected digest.
+- Flushes and fsyncs the snapshot, then performs ZIP inspection and extraction exclusively from that snapshot.
+- Rehashes the private snapshot before the atomic no-replace publication.
+- Removes the temporary snapshot on success or failure.
+- Documents the additional temporary disk-space requirement (up to the configured archive-size limit).
+
+This closes the mutable-source gap: the bytes whose digest is accepted are the same bytes subsequently parsed and extracted. It does not authenticate a publisher, protect a compromised Python/runtime, or replace host-level access controls.
+
+### Test-first evidence and commits
+
+- Test-only commit: 4a59cf3d88a9500d645baddc9713902b7d6fc017.
+- Expected-red workflow: QRCE run 46239265199, local-policy job 141272148406; **1 expected regression failure, 89 passed, 4 skipped**. The new test modified the original archive after ZIP inspection; the old implementation consumed the changed source and raised "artifact archive changed during extraction".
+- Implementation commit: 17c5cde3fc821492c61bed0b3cbb4fe8493eddb1.
+- Documentation commit / final PR #91 head: 34bc1adea983c80c9e3f81c17444b9247bede3ff.
+- The regression asserts that the original archive can change after the private snapshot is created while the extracted README still exactly matches the bytes covered by the trusted digest.
+
+### Exact-head CI — 34bc1adea983c80c9e3f81c17444b9247bede3ff
+
+All seven PR-triggered workflows completed successfully; all **15/15 check-runs** concluded success:
+
+- TMRDS CI 46239454209: **676 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**. Docker/API liveness and focused IBM adapter/job-ledger tests (23 passed, 19 subtests) passed.
+- Security and Interoperability 46239454139: success.
+- CodeQL 46239454125: success.
+- Supply Chain Security 46239454190: success.
+- Offline Specialist Workstation 46239454261: success.
+- QRCE Offline Workstation 46239454112: success; local policy **90 passed, 4 skipped, 1 warning**; Windows packaging **108 passed, 1 warning**; Linux packaging **108 passed, 1 warning**. Exact-source checkout, wheelhouse verification, package manifest generation, and fresh Python 3.11 offline-install smoke tests passed.
+- Synthetic Imaging Tools 46239454115: all four jobs succeeded, including OHIF research build and built-output research-mode verification.
+
+The warnings are non-blocking: the minimal policy/packaging environments report an unknown asyncio_mode pytest option, and the main suite reports the existing Starlette/httpx TestClient deprecation. No new regression was skipped.
+
+### New exact-head distribution artifacts
+
+Both GitHub Actions artifacts were downloaded through the GitHub artifact connector into the execution environment. Their archive digests were independently recomputed, ZIP CRCs validated, and contents inspected:
+
+- Windows x64: artifact 15301960582, **54,490,051 bytes**, SHA-256 f446117681ab6c472a7a9da213f91075ca013e1e88c953aefa4131f000f79c93, expires 2026-12-06T07:47:21Z.
+- Linux x86_64: artifact 15301087840, **64,119,513 bytes**, SHA-256 a16c998aa0c28b80b6f7a0e8829b266bb51236b101ad0d0376f4f963763f4d49, expires 2026-12-06T07:46:31Z.
+
+Independent package inspection:
+- GitHub artifact metadata digests match locally computed SHA-256 values.
+- Both ZIP archives pass CRC validation and contain 50 entries.
+- Each DISTRIBUTION-MANIFEST.json inventories 49 files; all 49 file sizes and SHA-256 hashes match the archive bytes.
+- Each CycloneDX 1.6 SBOM contains nine wheel components; all nine actual wheel hashes match the SBOM and wheelhouse manifest.
+- Both manifests and SBOM metadata identify source commit 34bc1adea983c80c9e3f81c17444b9247bede3ff and the correct platform target (win-x64 / linux-x64).
+- Package claims explicitly mark research_only=true, clinical_validation_completed=false, clinical_efficacy_claimed=false, and quantum_advantage_claimed=false.
+- Packaged manifest verification returned inventory_verified_not_signed for both archives.
+
+**Signature state:** packages remain unsigned research-preview wheelhouses. No publisher private key was created or used. Artifact digest and inventory verification are integrity checks, not publisher authentication. No standalone native installer or public release was produced.
+
+### Current integration and review state
+
+Fresh GitHub inspection:
+- Main remains 47739aa5f66c78b5f8a857aa365bebcf6c29bcad.
+- PR #86 head 86cd54b00bbe04d3e6c228808f897f3143321a8f: all 13/13 checks passed.
+- PR #87 head 775a34ba03659500fb2f9b14bfadf104fa5fb5e1: all 13/13 checks passed.
+- PR #88 head 8cc953b559a669d6a914ad85d443ac7ff504656c: all 13/13 checks passed.
+- PR #89 head 18d47e1422e19ec64a713aa2e4b4b8e1c6073113: all 13/13 checks passed.
+- PR #90 head 5b535117af0c22377cf7c0a01e3a033037f2bf1b: all 13/13 checks passed; remains draft.
+- PR #91 head 34bc1adea983c80c9e3f81c17444b9247bede3ff: all 15/15 checks passed.
+- All six PRs remain open and unmerged; review API returned zero submitted reviews for each.
+- Main branch metadata still reports protected=false, protection disabled, and no repository rulesets.
+
+No merge, PHI transfer, live EHR write, paid service, paid quantum hardware job, credential change, publisher signing, or public release publication occurred.
+
+### Next actions
+
+1. Obtain independent human reviews and owner-configured main branch protection; passing CI alone does not authorize merge.
+2. Complete separate clean-host Windows/Linux offline installation, upgrade, rollback, backup and restoration drills. GitHub-hosted fresh virtual environments are not a physical-host recovery drill.
+3. Perform operator-managed Ed25519 signing with a public-key fingerprint distributed through an independent trusted channel.
+4. Continue PR integration only after independent review and exact-head verification.
+5. Complete independent privacy/security and intended-use/clinical-safety assessments before any clinical promotion.
