@@ -61,6 +61,8 @@ py -3.11 scripts/distribution_signing.py verify .\offline-release --public-key .
 
 The verifier requires a trusted Python environment that already has `cryptography` installed from a separately trusted source; do not bootstrap trust by installing an unverified wheel from the package being checked. The expected public-key fingerprint must be obtained independently of the package. The signature authenticates package bytes against that key; it does not establish dependency-license review, clinical validation, efficacy, or regulatory status. If the package changes after manifest creation, rebuild the manifest and sign again.
 
+The signing utility reads the selected key through a single checked file descriptor rather than validating a pathname and reopening it. It rejects visible symlinks/reparse points, non-regular files, oversized keys, changed file identity/metadata, and (for private keys) hard links or non-owner-only POSIX permissions. POSIX opens use `O_NOFOLLOW` where available; the opened handle and path are rechecked after the bounded read. Windows ACL enforcement remains the release operator's responsibility, and same-user or privileged-administrator interference is outside this protection claim.
+
 ## Offline medical knowledge and deployment boundaries
 
 Kiwix/WikiMed offers separately downloadable ZIM files and an offline reader, but no WHO, FDA, clinical guideline or PubMed full-text archive is bundled in this research preview. Licensed corpora need source versions, terms, citation integrity, snapshot hashes, editorial update dates, incremental/whole-file update strategy, and explicit staleness warnings before use. The `evidence` specialist panel reports `not_installed` until a real offline content pack is verified.
