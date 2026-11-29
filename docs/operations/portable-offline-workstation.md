@@ -170,3 +170,10 @@ For an operator-signed package, omit `--allow-unsigned-preview` and supply both 
 ### No-replace extraction destination
 
 After validating and extracting all members into a private staging directory, the verifier publishes the complete directory with one same-filesystem no-replace rename. Windows uses `os.rename`, which refuses an existing destination; Linux uses `renameat2(RENAME_NOREPLACE)`. If another process creates the destination after the initial preflight check, the atomic rename fails and leaves the competing path untouched. Linux publication fails closed if the required no-replace primitive is unavailable; it does not fall back to a sequence of path-based file moves. Because staging is created beneath the resolved destination parent, publication stays on the same filesystem and the completed tree becomes visible as one directory operation. On Windows, the directory inherits the parent directory's ACL; operators should therefore use a destination parent restricted to the intended account. Treat the destination as unavailable until the verifier returns success.
+
+
+### ZIP metadata preflight limits
+
+Before constructing `zipfile.ZipFile` (which materializes one `ZipInfo` object per central-directory entry), the verifier reads only the bounded end-of-central-directory window and validates the classic EOCD record. The default central-directory byte limit is 16 MiB, and the declared entry count is capped at `2 * max_files + 1024` before the ZIP parser is invoked. The parsed entry count must match the EOCD declaration.
+
+Multi-disk and ZIP64 EOCD metadata are rejected deliberately; current TMRDS CI wheelhouse artifacts are far below classic ZIP limits. The archive must have a valid EOCD comment length and central-directory bounds. This preflight prevents an attacker-controlled central directory from forcing unbounded `ZipInfo` allocation before the existing per-file, total-uncompressed-size, compression-ratio, path and CRC checks run. It does not replace those later checks.
