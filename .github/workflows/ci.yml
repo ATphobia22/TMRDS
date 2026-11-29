@@ -81,3 +81,21 @@ jobs:
           path: test-results.xml
           if-no-files-found: ignore
           retention-days: 14
+
+  windows-evidence-ledger-recovery:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+      - name: Install pinned test and encryption dependencies
+        run: "python -m pip install --disable-pip-version-check --only-binary=:all: cryptography==50.0.2 pytest==9.2.0 pytest-asyncio==1.5.0"
+      - name: Run ledger integrity, encrypted backup/restore, and interactive CLI contracts
+        run: python -m pytest -q tests/test_evidence_ledger_backup.py tests/test_evidence_ledger_recovery_cli.py
+      - name: Verify CLI entry point
+        run: python scripts/evidence_ledger_recovery.py --help
