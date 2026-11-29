@@ -163,3 +163,8 @@ python trusted-source/scripts/verify_offline_install.py extracted-package \\
 ```
 
 For an operator-signed package, omit `--allow-unsigned-preview` and supply both `--public-key` and `--expected-public-key-sha256` from a separately trusted channel. The verifier requires `cryptography` in the trusted source Python environment before it can verify a signature; do not install that bootstrap dependency from the unverified package. A successful smoke test is installation evidence only, not clinical validation or a production deployment approval.
+
+
+### No-replace extraction destination
+
+After validating and extracting all members into a private staging directory, the verifier reserves the requested output path with an exclusive directory creation before moving any verified top-level entries into it. If another process creates the destination after the initial preflight check, the exclusive creation fails and the verifier leaves that competing path untouched rather than replacing an empty directory with `os.rename`. On POSIX, the reserved destination remains owner-only while entries are moved and is made traversable only after publication completes. On Windows, the directory inherits the parent directory's ACL; operators should therefore use a destination parent restricted to the intended account. Treat the destination as unavailable until the verifier returns success.
