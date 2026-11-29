@@ -19,6 +19,7 @@ Canonical JSON sorts object keys, uses compact separators, UTF-8, and rejects Na
 ## Verification and compatibility
 
 - `verify()` reads the complete file and checks every record before reporting success.
+- `EvidenceLedger.verify_bytes(raw)` applies the same canonical v1/v2 parser directly to an immutable `bytes` snapshot. It performs no path reads, directory creation, locking, or temporary-file I/O; backup/restore uses it to verify the exact bytes already captured by the bounded file reader.
 - V2 entries must link to the preceding record hash; edits, reordering, and interior deletion break verification.
 - Existing v1 entries are verified using the original v1 serialization. A new v2 record anchors to the last valid v1 hash. The report labels this as `PARTIAL_LEGACY_PREFIX`; it does not pretend the legacy prefix had a hash chain.
 - Malformed JSON, invalid UTF-8, blank lines, incomplete final lines, unsupported versions, mismatched hashes, and broken links fail closed.
@@ -63,14 +64,14 @@ The engines/evidence_ledger_backup.py module implements a bounded, local-only en
 - Key derivation: PBKDF2-HMAC-SHA256, 600,000 iterations, 128-bit random salt.
 - Maximum plaintext ledger size: 64 MiB. The format has a fixed header and authenticated ciphertext/tag.
 - A passphrase of at least 12 characters is required for compatibility; operators should use a randomly generated, unique passphrase of at least 20 characters and store it in an approved local password manager. The passphrase is never stored in the archive. There is no recovery path if it is lost.
-- Backup reads a single-link regular local file, rejects network paths, symlinks/reparse points and symlinked parent components, and verifies the exact captured ledger bytes using EvidenceLedger.verify() before encryption.
+- Backup reads a single-link regular local file, rejects network paths, symlinks/reparse points and symlinked parent components, and verifies the exact captured ledger bytes using `EvidenceLedger.verify_bytes()` before encryption.
 - Restore authenticates/decrypts before creating a destination, verifies the ledger chain, creates a new owner-restricted file where POSIX permissions apply, then re-reads and verifies the restored bytes and ledger head. Existing destinations are refused; no overwrite mode exists.
 - POSIX reads/writes use descriptor-relative parent traversal and no-follow opens where supported. Windows checks reparse points and opened-handle/path identity, but inherited NTFS ACLs remain the operator's responsibility.
 - The backup and restore results explicitly report publisher_signature_verified=false. Passphrase-based authenticated encryption is not an Ed25519 publisher signature, trusted timestamp, immutable backup, or independent provenance anchor.
 - patient_data_presence_assessed=false means the module does not inspect or classify ledger contents. The generic ledger contract prohibits PHI; operators must not put PHI into it.
-- Temporary verification uses a private temporary directory and restrictive file creation mode where supported. Host encryption, access control, retention, off-host recovery custody and deletion remain operator responsibilities.
+- Ledger snapshot verification is performed entirely in memory. The captured plaintext ledger bytes are not staged in a temporary file or directory for integrity verification. Host encryption, access control, retention, off-host recovery custody and deletion remain operator responsibilities.
 
-The regression suite in tests/test_evidence_ledger_backup.py uses synthetic ledger entries. It covers v2 and legacy-prefix preservation, empty ledgers, wrong passphrases, ciphertext tampering, corrupt source rejection, overwrite refusal, short passphrases, symlinks, hard links, network paths and parent symlinks. These tests establish software behavior only; they do not establish recovery-point objectives, disaster-recovery readiness, clinical-data backup suitability, or regulatory compliance.
+The regression suite in `tests/test_evidence_ledger_backup.py` uses synthetic ledger entries. It covers v2 and legacy-prefix preservation, empty ledgers, wrong passphrases, ciphertext tampering, corrupt source rejection, overwrite refusal, short passphrases, symlinks, hard links, network paths, parent symlinks, byte-verifier equivalence, and backup/restore execution with temporary-directory creation prohibited. These tests establish software behavior only; they do not establish recovery-point objectives, disaster-recovery readiness, clinical-data backup suitability, or regulatory compliance.
 
 
 ## Interactive local recovery CLI
