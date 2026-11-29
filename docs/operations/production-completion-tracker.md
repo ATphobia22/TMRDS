@@ -765,3 +765,54 @@ The packages remain unsigned research-preview Python wheelhouses. Their successf
 - Operator-controlled Ed25519 signing, independently distributed public-key fingerprint, clean physical-host installation/recovery, and independent privacy/security/clinical safety review remain outstanding.
 
 No PHI, live EHR writes, paid services, paid quantum hardware jobs, credential changes, or public release publication occurred. TMRDS remains research software, not a validated clinical device.
+
+
+## No-replace artifact extraction publication — 2026-11-29
+
+### Security issue and test-first evidence
+
+The ZIP verifier previously performed a final `target.exists()` check followed by `os.rename(staging, target)`. On POSIX, if another process created an empty destination directory between those operations, `os.rename` could replace that directory. The earlier check therefore did not guarantee the documented no-overwrite behavior.
+
+- Test-only commit: `c2bd870dbd09df5704a63e5ef917a6df8fccc4db`.
+- Red evidence: Security and Interoperability run `46230057503`, job `141243640622`, failed only on the new race regression: `DID NOT RAISE ArtifactVerificationError`. The same run reported 673 passed, 28 skipped, 16 deselected, 58 subtests passed, and one warning. This is the expected failure against the prior implementation.
+- Implementation commit: `3bd0e2be6a1ec8993dbfd81582f3d35e060526b7`.
+- Workflow test-integration commit: `51540cd26b1490aaca7ca42197262cf32cab1a5a`.
+- Documentation commit and final PR #91 head: `e5da556a06c8a0b4e794d14a7a27da38241630f3`.
+
+The verifier now reserves the destination with exclusive directory creation before moving verified top-level entries out of its staging directory. If another process wins the destination-creation race, the verifier fails and leaves that path untouched. On POSIX the reserved directory remains owner-only during population and becomes traversable only after completion. On Windows it inherits the parent directory ACL; operators must restrict the destination parent. The destination must not be consumed until the verifier returns success.
+
+The new test is included in the local-policy, Windows packaging, and Linux packaging commands. It does not use patient data or external services.
+
+### Exact-head verification — PR #91
+
+Exact head: `e5da556a06c8a0b4e794d14a7a27da38241630f3`. All seven workflow runs and all 15 check-runs completed successfully:
+
+- TMRDS CI run `46230130094`: **674 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**. Focused IBM Quantum adapter/job-ledger tests passed (23 tests, 19 subtests).
+- Security and Interoperability run `46230130127`: success.
+- CodeQL run `46230130108`: success.
+- Supply Chain Security run `46230130179`: success.
+- Offline Specialist Workstation run `46230130115`: success.
+- QRCE Offline Workstation Real Integrations run `46230130196`: local-policy **88 passed, 4 skipped, 1 warning**; Windows packaging **106 passed, 1 warning**; Linux packaging **106 passed, 1 warning**. Both platform jobs completed source-revision checks, offline install verification, and artifact publication.
+- Synthetic Imaging Tools run `46230130109`: success, including OHIF research build.
+
+The test-first failure above is preserved as regression evidence; the final exact head is green.
+
+### New artifacts — downloaded and independently inspected
+
+| Platform | Artifact ID | Size | SHA-256 | Expires |
+|---|---:|---:|---|---|
+| Linux x86_64 | 15297697019 | 64,119,213 bytes | 434133c0ddb89b087a8d1174e1abc5e5a1612f0d3e8f33b2fbc371b21ade61d4 | 2026-12-06 05:41:21 UTC |
+| Windows x64 | 15297379500 | 54,489,752 bytes | f3bff2aee14bc8e5873223f0d4174082ce01f4270b70147fd1d4c00400fb8d98 | 2026-12-06 05:42:09 UTC |
+
+Both artifact ZIPs were downloaded and independently inspected in the execution environment. Their computed SHA-256 values match GitHub artifact metadata; ZIP CRC checks passed. Each ZIP has 50 entries (49 manifest-inventoried package files plus the top-level manifest). All 49 file sizes and SHA-256 hashes matched. Each CycloneDX 1.6 SBOM contains nine wheel components; all nine component hashes matched the actual wheel bytes. Both manifests identify source commit `e5da556a06c8a0b4e794d14a7a27da38241630f3`, the correct platform target, and research-only claims.
+
+The packages remain unsigned research-preview wheelhouses. Digest and inventory verification do not authenticate a publisher. No signing key was created or used.
+
+### Integration status and limitations
+
+- Main remains `47739aa5f66c78b5f8a857aa365bebcf6c29bcad`.
+- PRs #86–#91 remain open; PR #90 remains draft. No independent reviews were submitted for these PRs at the latest review inspection.
+- PR #91 remains unmerged despite green CI. Main protection remains an owner/admin action tracked in issue #28.
+- Separate physical clean-host installation/recovery, operator-managed publisher signing, independent privacy/security review, and clinical intended-use/regulatory review remain outstanding.
+
+No PHI, live EHR writes, paid services, paid quantum hardware jobs, credential changes, or public release publication occurred. TMRDS remains research software, not a clinically validated device.
