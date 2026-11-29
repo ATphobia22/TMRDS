@@ -710,3 +710,58 @@ Both ZIPs were downloaded and checked independently. GitHub artifact digests mat
 - Publisher signing, independent key-fingerprint distribution, separate clean-OS/offline-host installation and recovery drills, and independent privacy/security/clinical safety assessments remain outstanding.
 
 No PHI, live EHR writes, paid quantum jobs/services, credential changes or public release publication occurred. TMRDS remains research software, not a validated clinical device.
+
+
+## Windows-portable archive filename validation — 2026-11-29
+
+### Gap identified
+
+The pre-extraction ZIP verifier rejected traversal, absolute paths, drive prefixes, backslashes, colons, control characters, trailing spaces/periods, reserved Windows device names, and non-canonical Unicode, but it did not reject the six remaining Win32-forbidden filename characters in every path component: less-than, greater-than, double quote, vertical bar, question mark, and asterisk. Such names are valid on some POSIX filesystems but cannot be materialized as ordinary Windows filenames, so an otherwise digest-valid cross-platform artifact could fail during Windows extraction.
+
+Microsoft's Win32 filename guidance lists the reserved characters and the device-name restrictions: https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file
+
+### Test-first correction
+
+- Test-only commit: cc01c3bfed1111f11d551f4f8feaab8e745ed30a.
+- Red evidence: Security and Interoperability run 46225667390 and QRCE Offline Workstation run 46225667440 failed on the 12 new parameterized cases (six forbidden characters in both directory and filename components). The QRCE local-policy result was 12 failed, 75 passed, 4 skipped. The full CI run was cancelled after the expected regression failure.
+- Implementation commit: 2faea5ea6871c6e2c9265ddd2daedd4a02f6090d.
+- Documentation commit: 94e42f1225ef32f95c9a007b9eea1c8e15304839.
+- Test-fixture correction: b619952d59fcb254b8e28c8faf4c43027b465d25. This restored the original newline and decomposed-Unicode fixtures after the test-only update had over-escaped them.
+- The verifier now rejects all six remaining Win32-forbidden filename characters in every ZIP path component. Existing handling continues to reject colon, slash/backslash misuse, control characters, trailing spaces/periods, and reserved device aliases. A positive test retains ordinary portable punctuation and leading-dot filenames.
+- Documentation now explicitly records the Windows portability restriction.
+
+### Exact-head hosted verification — PR #91
+
+Exact head: b619952d59fcb254b8e28c8faf4c43027b465d25. All seven PR-triggered workflows completed successfully:
+
+- TMRDS CI run 46225769205: 673 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning. Focused IBM Quantum adapter/job-ledger tests: 23 passed, 19 subtests passed.
+- Security and Interoperability run 46225769242: success.
+- CodeQL run 46225769185: Python and GitHub Actions analyses succeeded.
+- Supply Chain Security run 46225769224: locked dependency audits and dependency review succeeded.
+- Offline Specialist Workstation run 46225769259: success.
+- QRCE Offline Workstation Real Integrations run 46225769225: local policy 87 passed, 4 skipped, 1 warning; Windows packaging 105 passed, 1 warning; Linux packaging 105 passed, 1 warning. Both fresh Python 3.11 offline-install reports returned offline_install_verified_unsigned_preview with nine verified wheels.
+- Synthetic Imaging Tools run 46225769202: all four jobs succeeded, including OHIF research build and research-mode output verification. Browser rendering remains a separate unperformed validation.
+
+### New artifacts — downloaded and independently inspected
+
+| Platform | Artifact ID | Size | SHA-256 | Expires |
+|---|---:|---:|---|---|
+| Linux x86_64 | 15295622471 | 64,118,916 bytes | 3f48ada8c177c8c3dbc11d5af78dc443e37ece26a35405c50351ac4a80df2c83 | 2026-12-06 04:41:10 UTC |
+| Windows x64 | 15295782070 | 54,489,461 bytes | 2768b41d154ee1f726f8968fc8e22307842a79274b6182233e71901e2228230f | 2026-12-06 04:42:04 UTC |
+
+- Linux artifact: https://github.com/ATphobia22/TMRDS/actions/runs/46225769225/artifacts/15295622471
+- Windows artifact: https://github.com/ATphobia22/TMRDS/actions/runs/46225769225/artifacts/15295782070
+
+Both artifact ZIPs were downloaded into the execution environment. Their locally computed SHA-256 digests exactly matched GitHub artifact metadata. ZIP CRC validation passed. Each archive contains 50 entries: 49 inventoried package files plus the top-level distribution manifest. All 49 manifest file sizes and SHA-256 hashes matched. Each CycloneDX 1.6 SBOM contains nine wheel components; all nine SBOM SHA-256 values matched the actual wheel bytes. Both manifests identify source commit b619952d59fcb254b8e28c8faf4c43027b465d25 and the correct platform target.
+
+The packages remain unsigned research-preview Python wheelhouses. Their successful digest and inventory checks do not authenticate a publisher. No publisher private key was created or used.
+
+### Repository integration and release gates
+
+- Main remains 47739aa5f66c78b5f8a857aa365bebcf6c29bcad.
+- PRs #86–#91 remain open; PR #90 remains draft. No independent PR review submissions were found.
+- The main branch API response still reports protected=false and protection.enabled=false, with required status checks disabled and empty. The repository rulesets endpoint returns an empty list. Direct branch-protection read returns HTTP 403 to the connected integration because its GitHub App installation lacks administration access.
+- Do not merge without independent approval and demonstrated owner-configured protection/current-head required checks.
+- Operator-controlled Ed25519 signing, independently distributed public-key fingerprint, clean physical-host installation/recovery, and independent privacy/security/clinical safety review remain outstanding.
+
+No PHI, live EHR writes, paid services, paid quantum hardware jobs, credential changes, or public release publication occurred. TMRDS remains research software, not a validated clinical device.
