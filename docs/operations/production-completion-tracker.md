@@ -1083,3 +1083,54 @@ Both artifacts were downloaded into the execution container. Independent SHA-256
 Main remains 47739aa5f66c78b5f8a857aa365bebcf6c29bcad. PRs #86–#91 remain open and unmerged; review submissions remain absent. Main branch protection and required rulesets are not demonstrated. No merge, PHI transfer, live EHR write, paid service, paid quantum hardware job, credential change, publisher signing, or public release publication occurred.
 
 Next actions remain: obtain independent human review and owner-configured branch protection; complete separate clean-host Windows/Linux installation, upgrade, rollback, backup and restoration drills; perform operator-managed Ed25519 signing with independently distributed trust material; and complete independent privacy/security and intended-use/clinical-safety assessments before any clinical promotion.
+
+### POSIX extraction-parent trust policy — 2026-11-29
+
+PR #91 received an additional fail-closed extraction-path hardening after review of the snapshot/staging publication path. The verifier previously resolved the output parent and used private staging, but did not inspect whether an unrelated local UID could rename entries through a group/world-writable parent or ancestor.
+
+#### Test-first evidence
+
+- Test-only commit **4852cef0c2d932041f4110ecfaa2a31456effe83** added rejection cases for group/world-writable non-sticky output parents and acceptance of a sticky shared parent.
+- Test-only commit **b6ed8eb2a7076eefbfcd6bb555081c55619cf461** added a case proving that a private leaf directory does not make a writable ancestor safe.
+- Expected red evidence: QRCE run **46251072295** failed the two parent-permission cases; security/interoperability run **46251072291** failed the same regression contract. The subsequent expanded red run **46251389096** failed all three new cases with **98 passed, 4 skipped, 3 failed**. The tests demonstrated that the previous verifier did not reject those replaceable output paths.
+
+#### Implementation and operator documentation
+
+- Helper implementation: **c4d5763fd68cec66cda07cc80f23a9c276427fbc**.
+- Validation call site: **74de628aa66e904e1d484b372f66ccbd7603f3ee**.
+- Operator documentation: **6f5730c092d36c5aed24d240d184285b28d85be3** (final exact PR #91 head).
+
+On POSIX, the verifier now walks the resolved output parent and every ancestor before creating the archive snapshot or staging directory. It rejects:
+- group/world-writable directories without sticky-bit protection;
+- sticky-writable directories owned by an unrelated UID; and
+- owner-writable ancestors owned by an unrelated UID.
+
+Root-owned or current-effective-UID-owned sticky shared directories (for example, a conventional root-owned `/tmp`) remain supported. The policy is conservative. It does not protect against root, a privileged administrator, or a malicious process running under the same UID. Windows ACLs are not inspected programmatically; operator documentation requires a destination parent ACL restricted to the intended account and trusted administrators.
+
+#### Exact-head verification — `6f5730c092d36c5aed24d240d184285b28d85be3`
+
+All seven PR-triggered workflows and all **15/15 check-runs** completed successfully:
+- TMRDS CI **46251542900**: **687 passed, 28 skipped, 16 deselected, 58 subtests passed, 1 warning**. Focused IBM adapter/job-ledger tests: **23 passed, 19 subtests passed**.
+- Security and Interoperability **46251542866**: success.
+- CodeQL **46251542858**: success.
+- Supply Chain Security **46251542942**: success.
+- Offline Specialist Workstation **46251542910**: success.
+- QRCE Offline Workstation Real Integrations **46251542913**: local policy **101 passed, 4 skipped, 1 warning**; Linux packaging **119 passed, 1 warning**; Windows packaging **115 passed, 4 skipped, 1 warning**. Both clean offline-install reports returned `offline_install_verified_unsigned_preview`.
+- Synthetic Imaging Tools **46251542879**: MONAI metrics, public documents, synthetic imaging and OHIF research build all succeeded.
+
+#### New exact-head artifacts — downloaded and independently inspected
+
+- Linux x86_64 / Python 3.11: artifact **15305943962**, **64,120,557 bytes**, SHA-256 **a11f9661822a0cf7ecf8625c128a5db0f8a0d61fc2f5fa4ee7df05ba835ec02e**, expires **2026-12-06T10:18:01Z**. [Artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46251542913/artifacts/15305943962)
+- Windows x64 / Python 3.11: artifact **15306012467**, **54,491,100 bytes**, SHA-256 **98119578a061e11bca6a87a46bdb90aff28124f38d7f4fd7ebcacffadce53554**, expires **2026-12-06T10:18:50Z**. [Artifact](https://github.com/ATphobia22/TMRDS/actions/runs/46251542913/artifacts/15306012467)
+
+Both artifacts were downloaded into the execution container. Independent SHA-256 recomputation matched GitHub artifact metadata; both ZIP CRC checks passed. Each archive contains 50 entries, with 49 package files inventoried by `DISTRIBUTION-MANIFEST.json`. All 49 manifest file sizes and hashes matched extracted bytes. Each CycloneDX 1.6 SBOM contains nine wheel components; all nine actual wheel hashes matched the wheelhouse manifest and SBOM. Both manifests identify exact source commit `6f5730c092d36c5aed24d240d184285b28d85be3`, the correct platform target, and research-only claims (`clinical_validation_completed=false`, `clinical_efficacy_claimed=false`, `quantum_advantage_claimed=false`). These are unsigned CI research-preview wheelhouses, not publisher-authenticated releases or standalone installers.
+
+#### Current integration and remaining gates
+
+Main remains **47739aa5f66c78b5f8a857aa365bebcf6c29bcad**. PRs **#86–#91** remain open and unmerged. Exact-head checks on PRs #87, #88, #89 and #90 are each **13/13 successful**; PR #91 is **15/15 successful** at the head above. PR #86's prior tracker head `eb603e4dd931a079f2cec38b32041c1969875782` had **13/13 successful** checks before this new checkpoint. Review submissions remain absent for all six PRs.
+
+The main-branch protection read remains HTTP 403 to the connected integration; the repository rulesets endpoint returns an empty collection. No merge or protection bypass was attempted.
+
+No publisher private key was created or used. No PHI transfer, live EHR write, paid service, paid quantum hardware job, credential change, or public release publication occurred.
+
+Next gates: independent human reviews; owner-configured and demonstrable main-branch protection; operator-managed Ed25519 signing with out-of-band public-key fingerprint distribution; separate clean-host upgrade/rollback/backup/restore drills; and independent privacy/security and intended-use/clinical-safety assessment before any clinical promotion.
