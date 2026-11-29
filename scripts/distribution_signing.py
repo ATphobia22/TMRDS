@@ -300,17 +300,89 @@ def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _read_checked_file(path: Path, *, maximum: int, label: str) -> bytes:
+    """Read one regular file through a checked handle without reopening its path."""
+    file_path = Path(path)
+    try:
+        before = file_path.lstat()
+    except OSError as exc:
+        raise DistributionError(f"{label} is missing or unsafe") from exc
+    if (
+        stat.S_ISLNK(before.st_mode)
+        or _is_reparse_point(before)
+        or not stat.S_ISREG(before.st_mode)
+    ):
+        raise DistributionError(f"{label} is not a regular, non-link file")
+    if before.st_nlink != 1:
+        raise DistributionError(f"{label} must not have hard links")
+    if before.st_size <= 0 or before.st_size > maximum:
+        raise DistributionError(f"{label} has an invalid size")
+    if os.name == "posix" and not hasattr(os, "O_NOFOLLOW"):
+        raise DistributionError("no-follow metadata reads are unavailable on this POSIX runtime")
+
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    try:
+        descriptor = os.open(file_path, flags)
+    except OSError as exc:
+        raise DistributionError(f"{label} could not be opened without following links") from exc
+
+    try:
+        opened = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or _is_reparse_point(opened)
+            or opened.st_nlink != 1
+            or not _same_file_state(before, opened)
+        ):
+            raise DistributionError(f"{label} changed between metadata inspection and open")
+        if opened.st_size <= 0 or opened.st_size > maximum:
+            raise DistributionError(f"{label} exceeds the supported size limit")
+
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            block = os.read(descriptor, min(64 * 1024, maximum - total + 1))
+            if not block:
+                break
+            total += len(block)
+            if total > maximum:
+                raise DistributionError(f"{label} exceeds the supported size limit")
+            chunks.append(block)
+
+        after = os.fstat(descriptor)
+        if not _same_file_state(opened, after) or total != opened.st_size:
+            raise DistributionError(f"{label} changed while it was being read")
+        try:
+            current = file_path.lstat()
+        except OSError as exc:
+            raise DistributionError(f"{label} path changed while it was being read") from exc
+        if (
+            stat.S_ISLNK(current.st_mode)
+            or _is_reparse_point(current)
+            or not _same_file_state(before, current)
+        ):
+            raise DistributionError(f"{label} path changed while it was being read")
+        return b"".join(chunks)
+    except OSError as exc:
+        raise DistributionError(f"{label} cannot be read safely") from exc
+    finally:
+        os.close(descriptor)
+
+
 def _load_json_file(path: Path, *, maximum: int = MAX_MANIFEST_BYTES) -> dict[str, Any]:
-    if path.is_symlink() or not path.is_file():
-        raise DistributionError("required metadata file is missing or unsafe")
-    if path.stat(follow_symlinks=False).st_size > maximum:
-        raise DistributionError("metadata file exceeds the supported size limit")
+    raw = _read_checked_file(path, maximum=maximum, label="metadata file")
     try:
         value = json.loads(
-            path.read_text(encoding="utf-8"),
+            raw.decode("utf-8"),
             object_pairs_hook=_reject_duplicate_json_keys,
         )
-    except (OSError, UnicodeError, json.JSONDecodeError):
+    except (UnicodeError, json.JSONDecodeError):
         raise DistributionError("metadata file is missing or invalid JSON") from None
     if not isinstance(value, dict):
         raise DistributionError("metadata root must be a JSON object")
@@ -396,10 +468,8 @@ def create_manifest(
     return manifest
 
 
-def verify_manifest(root: Path) -> dict[str, Any]:
-    """Verify every package file against its unsigned inventory manifest."""
-    package_root = _safe_root(root)
-    manifest = _load_json_file(package_root / MANIFEST_NAME)
+def _verify_manifest_data(package_root: Path, manifest: dict[str, Any]) -> dict[str, Any]:
+    """Verify package bytes against one already-read manifest object."""
     _validate_manifest_shape(manifest)
     rows = manifest.get("files")
     if not isinstance(rows, list) or not rows or len(rows) > MAX_FILES:
@@ -437,6 +507,13 @@ def verify_manifest(root: Path) -> dict[str, Any]:
         "total_size_bytes": sum(row["size_bytes"] for row in actual_rows),
         "clinical_validation_completed": False,
     }
+
+
+def verify_manifest(root: Path) -> dict[str, Any]:
+    """Verify every package file against its unsigned inventory manifest."""
+    package_root = _safe_root(root)
+    manifest = _load_json_file(package_root / MANIFEST_NAME)
+    return _verify_manifest_data(package_root, manifest)
 
 
 def _read_key(path: Path, *, private: bool) -> bytes:
@@ -555,9 +632,9 @@ def _public_fingerprint(key: Ed25519PublicKey) -> str:
 def sign_manifest(root: Path, private_key_path: Path) -> dict[str, str]:
     """Sign a verified manifest; never generate, store or export a private key."""
     package_root = _safe_root(root)
-    private_key = _load_private_key(Path(private_key_path), package_root)
-    verify_manifest(package_root)
     manifest = _load_json_file(package_root / MANIFEST_NAME)
+    _verify_manifest_data(package_root, manifest)
+    private_key = _load_private_key(Path(private_key_path), package_root)
     message = _canonical_json(manifest)
     public_fingerprint = _public_fingerprint(private_key.public_key())
     envelope = {
@@ -586,7 +663,8 @@ def verify_distribution(
 ) -> dict[str, Any]:
     """Verify package inventory and signature against an out-of-band key pin."""
     package_root = _safe_root(root)
-    inventory = verify_manifest(package_root)
+    manifest = _load_json_file(package_root / MANIFEST_NAME)
+    inventory = _verify_manifest_data(package_root, manifest)
     if not isinstance(expected_public_key_sha256, str) or not _SHA256.fullmatch(
         expected_public_key_sha256.casefold()
     ):
@@ -602,7 +680,6 @@ def verify_distribution(
         raise DistributionError("signature envelope contains missing or unrecognized fields")
     if envelope.get("schema") != SIGNATURE_SCHEMA or envelope.get("algorithm") != "Ed25519":
         raise DistributionError("unsupported distribution signature envelope")
-    manifest = _load_json_file(package_root / MANIFEST_NAME)
     message = _canonical_json(manifest)
     manifest_digest = hashlib.sha256(message).hexdigest()
     if not isinstance(envelope.get("manifest_sha256"), str) or not hmac.compare_digest(
