@@ -56,6 +56,10 @@ def _prompt(prompt: str) -> str:
         raise EvidenceLedgerBackupError(
             "A terminal with passphrase echo disabled is required"
         ) from None
+    except OSError:
+        raise EvidenceLedgerBackupError(
+            "A terminal with passphrase echo disabled is required"
+        ) from None
     except (EOFError, KeyboardInterrupt):
         raise EvidenceLedgerBackupError("Passphrase input was cancelled") from None
 
