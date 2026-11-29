@@ -6,6 +6,7 @@ import csv
 import hashlib
 import io
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import zipfile
@@ -102,7 +103,7 @@ def test_package_provenance_requires_exact_target_and_source_commit():
         )
 
 
-def test_network_guard_blocks_dns_and_socket_connect(tmp_path):
+def test_network_guard_blocks_dns_tcp_and_udp_send_paths(tmp_path):
     guard = verifier._write_network_guard(tmp_path / "guard")
     env = verifier._guarded_environment()
     fake_venv = tmp_path / "empty-venv"
@@ -112,13 +113,23 @@ def test_network_guard_blocks_dns_and_socket_connect(tmp_path):
         else fake_venv / "lib" / ("python%d.%d" % sys.version_info[:2]) / "site-packages"
     )
     site_packages.mkdir(parents=True)
-    for probe in (
+    probes = [
         "import socket; socket.getaddrinfo('example.invalid', 443)",
         "import socket; socket.socket().connect(('127.0.0.1', 9))",
-    ):
+        "import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b'x', ('127.0.0.1', 9))",
+        "import socket; socket.gethostbyname('localhost')",
+        "import socket; socket.gethostbyname_ex('localhost')",
+        "import socket; socket.gethostbyaddr('127.0.0.1')",
+        "import socket; socket.getnameinfo(('127.0.0.1', 9), 0)",
+    ]
+    if hasattr(socket.socket, "sendmsg"):
+        probes.append(
+            "import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendmsg([b'x'], [], 0, ('127.0.0.1', 9))"
+        )
+    for probe in probes:
         with pytest.raises(verifier.OfflineInstallError, match="failed"):
             verifier._run_guarded(
-                Path(sys.executable), guard, fake_venv, "code", [probe],
+                Path(sys.executable), guard / "offline_bootstrap.py", fake_venv, "code", [probe],
                 env=env, label="Network-denial probe",
             )
 
