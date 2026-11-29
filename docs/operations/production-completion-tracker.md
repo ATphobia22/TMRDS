@@ -1422,7 +1422,7 @@ The CLI reads secrets through `getpass` only, confirms a backup passphrase, reje
 - Supply Chain Security run `46280655966`: success.
 - CodeQL run `46280655938`: success.
 - QRCE Offline Workstation run `46280655968`: success; local policy **15 passed, 4 skipped**, Windows wheelhouse packaging succeeded.
-- Synthetic Imaging Tools run `46280655941`: **still in progress at this tracker checkpoint**. MONAI metrics and public-document checks completed; OHIF research build and synthetic-imaging jobs were still running. Do not label the complete PR #89 workflow set green until this run completes.
+- Synthetic Imaging Tools run `46280655941`: **success**; OHIF research build succeeded, MONAI metrics **12 passed / 2 skipped**, synthetic imaging **9 passed / 2 skipped**, and public documents **3 passed**. All six PR-triggered workflows and all **14/14 exact-head check-runs** passed on this PR #89 head.
 
 ### Offline distribution boundary
 
