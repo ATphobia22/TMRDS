@@ -204,3 +204,58 @@ def test_rejects_non_finite_or_non_integer_resource_limits(tmp_path: Path) -> No
         )
     with pytest.raises(ArtifactVerificationError, match="positive integer"):
         verify_and_extract_artifact(archive, digest, tmp_path / "float", max_files=1.5)
+
+
+def test_rejects_excessive_central_directory_entry_count_before_zip_parser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import verify_offline_artifact as verifier
+
+    archive = tmp_path / "many-entries.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as bundle:
+        for index in range(1027):
+            bundle.writestr(f"files/{index:04d}.txt", b"x")
+    digest = _digest(archive)
+    parser_called = False
+
+    def forbidden_zip_parser(*args, **kwargs):
+        nonlocal parser_called
+        parser_called = True
+        raise AssertionError("ZIP parser must not load an over-limit central directory")
+
+    monkeypatch.setattr(verifier.zipfile, "ZipFile", forbidden_zip_parser)
+    with pytest.raises(ArtifactVerificationError, match="entry count"):
+        verify_and_extract_artifact(
+            archive, digest, tmp_path / "many-out", max_files=1
+        )
+    assert parser_called is False
+
+
+def test_rejects_oversized_central_directory_before_zip_parser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import verify_offline_artifact as verifier
+
+    archive = _archive(
+        tmp_path / "large-central-directory.zip",
+        [("a" * 128 + ".txt", b"x", None)],
+    )
+    digest = _digest(archive)
+    parser_called = False
+
+    def forbidden_zip_parser(*args, **kwargs):
+        nonlocal parser_called
+        parser_called = True
+        raise AssertionError("ZIP parser must not load an oversized central directory")
+
+    monkeypatch.setattr(verifier.zipfile, "ZipFile", forbidden_zip_parser)
+    with pytest.raises(
+        ArtifactVerificationError, match="central directory exceeds"
+    ):
+        verify_and_extract_artifact(
+            archive,
+            digest,
+            tmp_path / "large-central-directory-out",
+            max_central_directory_bytes=64,
+        )
+    assert parser_called is False
