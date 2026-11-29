@@ -8,6 +8,7 @@ The inventory manifest is not a signature until the separate sign operation.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import argparse
 import base64
 import hashlib
@@ -18,7 +19,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import sys
-from typing import Any
+from typing import Any, Iterator
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
@@ -55,6 +56,144 @@ def _safe_root(value: Path) -> Path:
         return root.resolve(strict=True)
     except OSError as exc:
         raise DistributionError("package root cannot be resolved") from exc
+
+
+def _same_file_identity(left: os.stat_result, right: os.stat_result) -> bool:
+    """Compare stable filesystem identity without mutable timestamps or sizes."""
+    return (
+        left.st_dev == right.st_dev
+        and left.st_ino == right.st_ino
+        and stat.S_IFMT(left.st_mode) == stat.S_IFMT(right.st_mode)
+    )
+
+
+def _same_directory_identity(left: os.stat_result, right: os.stat_result) -> bool:
+    return stat.S_ISDIR(left.st_mode) and stat.S_ISDIR(right.st_mode) and _same_file_identity(left, right)
+
+
+def _open_directory_chain(path: Path) -> int:
+    """Open an absolute POSIX directory path one no-follow component at a time."""
+    if (
+        os.name != "posix"
+        or not path.is_absolute()
+        or not _HAS_DIRFD_OPEN
+        or not _HAS_DIRFD_STAT
+        or not hasattr(os, "O_NOFOLLOW")
+        or not hasattr(os, "O_DIRECTORY")
+    ):
+        raise DistributionError("descriptor-relative no-follow package-root access is unavailable")
+
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+    descriptor = -1
+    try:
+        descriptor = os.open(os.sep, flags)
+        for component in path.parts[1:]:
+            if component in {"", ".", ".."}:
+                raise DistributionError("package root contains a non-canonical path component")
+            child = os.open(component, flags, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        return descriptor
+    except DistributionError:
+        if descriptor >= 0:
+            os.close(descriptor)
+        raise
+    except OSError as exc:
+        if descriptor >= 0:
+            os.close(descriptor)
+        raise DistributionError("package root path is not a stable no-follow directory chain") from exc
+
+
+def _open_package_root(value: Path) -> tuple[Path, int]:
+    """Pin the package directory itself, not merely its pathname."""
+    absolute = Path(os.path.abspath(os.fspath(value)))
+    if absolute == absolute.parent:
+        raise DistributionError("filesystem root cannot be used as a distribution package")
+    try:
+        parent = absolute.parent.resolve(strict=True)
+    except OSError as exc:
+        raise DistributionError("package root parent cannot be resolved") from exc
+
+    parent_fd = _open_directory_chain(parent)
+    root_fd = -1
+    try:
+        try:
+            before = os.stat(absolute.name, dir_fd=parent_fd, follow_symlinks=False)
+        except OSError as exc:
+            raise DistributionError("package root is missing or unsafe") from exc
+        if stat.S_ISLNK(before.st_mode) or not stat.S_ISDIR(before.st_mode):
+            raise DistributionError("package root must be a non-link directory")
+
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+        try:
+            root_fd = os.open(absolute.name, flags, dir_fd=parent_fd)
+        except OSError as exc:
+            raise DistributionError("package root could not be opened without following links") from exc
+        opened = os.fstat(root_fd)
+        if not _same_directory_identity(before, opened):
+            raise DistributionError("package root changed between metadata inspection and open")
+        return parent / absolute.name, root_fd
+    except Exception:
+        if root_fd >= 0:
+            os.close(root_fd)
+        raise
+    finally:
+        os.close(parent_fd)
+
+
+def _assert_package_root_path(root: Path, root_fd: int) -> None:
+    """Reject a package path that no longer names the pinned directory handle."""
+    current_fd = _open_directory_chain(root)
+    try:
+        if not _same_directory_identity(os.fstat(root_fd), os.fstat(current_fd)):
+            raise DistributionError("package root directory path changed during operation")
+    finally:
+        os.close(current_fd)
+
+
+@contextmanager
+def _package_root(value: Path) -> Iterator[tuple[Path, int | None]]:
+    """Keep package operations anchored to one directory identity where supported."""
+    if os.name == "posix":
+        root, root_fd = _open_package_root(value)
+        try:
+            yield root, root_fd
+        finally:
+            try:
+                _assert_package_root_path(root, root_fd)
+            finally:
+                os.close(root_fd)
+        return
+
+    root = _safe_root(value)
+    try:
+        before = root.lstat()
+    except OSError as exc:
+        raise DistributionError("package root is missing or unsafe") from exc
+    if not stat.S_ISDIR(before.st_mode) or _is_reparse_point(before):
+        raise DistributionError("package root must be a non-reparse directory")
+    try:
+        yield root, None
+    finally:
+        try:
+            after = root.lstat()
+        except OSError as exc:
+            raise DistributionError("package root path changed during operation") from exc
+        if not _same_directory_identity(before, after):
+            raise DistributionError("package root directory path changed during operation")
+
+
+def _entry_exists(root: Path, name: str, root_fd: int | None) -> bool:
+    if root_fd is not None:
+        try:
+            os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+            return True
+        except FileNotFoundError:
+            return False
+        except OSError as exc:
+            raise DistributionError("package metadata path could not be inspected safely") from exc
+    path = root / name
+    return path.exists() or path.is_symlink()
 
 
 def _safe_relative(value: Any) -> str:
@@ -121,8 +260,8 @@ def _hash_open_file(fd: int, expected: os.stat_result, relative: str) -> tuple[s
     return digest.hexdigest(), total
 
 
-def _inventory_posix(root: Path) -> list[dict[str, Any]]:
-    """Inventory through directory descriptors; never follow a swapped path or hard link."""
+def _inventory_posix(root: Path, root_fd: int) -> list[dict[str, Any]]:
+    """Inventory from a pinned root descriptor; path replacement cannot redirect the walk."""
     if (
         not hasattr(os, "fwalk")
         or not hasattr(os, "O_NOFOLLOW")
@@ -145,9 +284,9 @@ def _inventory_posix(root: Path) -> list[dict[str, Any]]:
 
     try:
         for directory, dirnames, filenames, directory_fd in os.fwalk(
-            root, topdown=True, onerror=fail_walk, follow_symlinks=False
+            ".", topdown=True, onerror=fail_walk, follow_symlinks=False, dir_fd=root_fd
         ):
-            relative_directory = Path(directory).relative_to(root)
+            relative_directory = Path(directory).relative_to(Path("."))
             dirnames.sort()
             filenames.sort()
 
@@ -201,6 +340,7 @@ def _inventory_posix(root: Path) -> list[dict[str, Any]]:
     except OSError as exc:
         raise DistributionError("package tree could not be inspected safely") from exc
 
+    _assert_package_root_path(root, root_fd)
     if not files:
         raise DistributionError("package contains no regular files")
     return sorted(files, key=lambda row: row["path"])
@@ -266,13 +406,71 @@ def _inventory_portable(root: Path) -> list[dict[str, Any]]:
     return files
 
 
-def _inventory(root: Path) -> list[dict[str, Any]]:
+def _inventory(root: Path, root_fd: int | None = None) -> list[dict[str, Any]]:
     if os.name == "posix":
-        return _inventory_posix(root)
+        if root_fd is None:
+            raise DistributionError("POSIX package inventory requires a pinned root descriptor")
+        return _inventory_posix(root, root_fd)
     return _inventory_portable(root)
 
 
-def _write_new(path: Path, payload: bytes, *, mode: int = 0o644) -> None:
+def _write_new(
+    path: Path, payload: bytes, *, mode: int = 0o644, dir_fd: int | None = None
+) -> None:
+    if dir_fd is not None:
+        if not _HAS_DIRFD_OPEN or not hasattr(os, "O_NOFOLLOW"):
+            raise DistributionError("descriptor-relative metadata creation is unavailable")
+        flags = (
+            os.O_WRONLY
+            | os.O_CREAT
+            | os.O_EXCL
+            | os.O_NOFOLLOW
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_BINARY", 0)
+        )
+        descriptor = -1
+        try:
+            try:
+                descriptor = os.open(path.name, flags, mode, dir_fd=dir_fd)
+            except FileExistsError as exc:
+                raise DistributionError("output already exists; refusing to overwrite") from exc
+            created = os.fstat(descriptor)
+            if not stat.S_ISREG(created.st_mode) or created.st_nlink != 1:
+                raise DistributionError("new distribution metadata is not a single-link regular file")
+            remaining = memoryview(payload)
+            while remaining:
+                written = os.write(descriptor, remaining)
+                if written <= 0:
+                    raise OSError("short write while creating distribution metadata")
+                remaining = remaining[written:]
+            if hasattr(os, "fchmod"):
+                os.fchmod(descriptor, mode)
+            os.fsync(descriptor)
+            after = os.fstat(descriptor)
+            entry = os.stat(path.name, dir_fd=dir_fd, follow_symlinks=False)
+            if (
+                not stat.S_ISREG(entry.st_mode)
+                or entry.st_nlink != 1
+                or not _same_file_state(after, entry)
+            ):
+                raise DistributionError("distribution metadata path changed while being written")
+        except (OSError, DistributionError) as exc:
+            if descriptor >= 0:
+                try:
+                    opened = os.fstat(descriptor)
+                    current = os.stat(path.name, dir_fd=dir_fd, follow_symlinks=False)
+                    if _same_file_identity(opened, current):
+                        os.unlink(path.name, dir_fd=dir_fd)
+                except OSError:
+                    pass
+            if isinstance(exc, DistributionError):
+                raise
+            raise DistributionError("unable to write distribution metadata") from exc
+        finally:
+            if descriptor >= 0:
+                os.close(descriptor)
+        return
+
     try:
         with path.open("xb") as stream:
             stream.write(payload)
@@ -300,7 +498,9 @@ def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _read_checked_file(path: Path, *, maximum: int, label: str) -> bytes:
+def _read_checked_file(
+    path: Path, *, maximum: int, label: str, dir_fd: int | None = None
+) -> bytes:
     """Read one regular file through a checked handle without reopening its path."""
     file_path = Path(path)
     try:
@@ -328,7 +528,12 @@ def _read_checked_file(path: Path, *, maximum: int, label: str) -> bytes:
         | getattr(os, "O_NONBLOCK", 0)
     )
     try:
-        descriptor = os.open(file_path, flags)
+        if dir_fd is None:
+            descriptor = os.open(file_path, flags)
+        else:
+            if not _HAS_DIRFD_OPEN:
+                raise DistributionError("descriptor-relative metadata reads are unavailable")
+            descriptor = os.open(file_path.name, flags, dir_fd=dir_fd)
     except OSError as exc:
         raise DistributionError(f"{label} could not be opened without following links") from exc
 
@@ -375,8 +580,10 @@ def _read_checked_file(path: Path, *, maximum: int, label: str) -> bytes:
         os.close(descriptor)
 
 
-def _load_json_file(path: Path, *, maximum: int = MAX_MANIFEST_BYTES) -> dict[str, Any]:
-    raw = _read_checked_file(path, maximum=maximum, label="metadata file")
+def _load_json_file(
+    path: Path, *, maximum: int = MAX_MANIFEST_BYTES, dir_fd: int | None = None
+) -> dict[str, Any]:
+    raw = _read_checked_file(path, maximum=maximum, label="metadata file", dir_fd=dir_fd)
     try:
         value = json.loads(
             raw.decode("utf-8"),
@@ -433,42 +640,49 @@ def create_manifest(
     target: str,
     source_commit: str | None = None,
 ) -> dict[str, Any]:
-    """Create a deterministic inventory manifest inside a package directory."""
-    package_root = _safe_root(root)
-    if not all(isinstance(value, str) and _LABEL.fullmatch(value)
-               for value in (package_name, version, target)):
-        raise DistributionError("package name, version and target must be safe labels")
-    if source_commit is not None and (
-        not isinstance(source_commit, str) or not _SOURCE_COMMIT.fullmatch(source_commit)
-    ):
-        raise DistributionError("source commit must be a full lowercase Git SHA")
-    manifest_path = package_root / MANIFEST_NAME
-    signature_path = package_root / SIGNATURE_NAME
-    if manifest_path.exists() or manifest_path.is_symlink() or signature_path.exists() or signature_path.is_symlink():
-        raise DistributionError("distribution metadata already exists; refusing to replace it")
-    files = _inventory(package_root)
-    manifest = {
-        "schema": MANIFEST_SCHEMA,
-        "package": {"name": package_name, "version": version, "target": target},
-        "source_commit": source_commit,
-        "files": files,
-        "file_count": len(files),
-        "total_size_bytes": sum(row["size_bytes"] for row in files),
-        "claims": {
-            "research_only": True,
-            "clinical_validation_completed": False,
-            "clinical_efficacy_claimed": False,
-            "quantum_advantage_claimed": False,
-        },
-    }
-    payload = json.dumps(
-        manifest, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False
-    ).encode("utf-8") + b"\n"
-    _write_new(manifest_path, payload)
-    return manifest
+    """Create a deterministic inventory manifest inside a pinned package directory."""
+    with _package_root(root) as (package_root, root_fd):
+        if not all(isinstance(value, str) and _LABEL.fullmatch(value)
+                   for value in (package_name, version, target)):
+            raise DistributionError("package name, version and target must be safe labels")
+        if source_commit is not None and (
+            not isinstance(source_commit, str) or not _SOURCE_COMMIT.fullmatch(source_commit)
+        ):
+            raise DistributionError("source commit must be a full lowercase Git SHA")
+        manifest_path = package_root / MANIFEST_NAME
+        if _entry_exists(package_root, MANIFEST_NAME, root_fd) or _entry_exists(
+            package_root, SIGNATURE_NAME, root_fd
+        ):
+            raise DistributionError("distribution metadata already exists; refusing to replace it")
+        files = _inventory(package_root, root_fd)
+        if root_fd is not None:
+            _assert_package_root_path(package_root, root_fd)
+        manifest = {
+            "schema": MANIFEST_SCHEMA,
+            "package": {"name": package_name, "version": version, "target": target},
+            "source_commit": source_commit,
+            "files": files,
+            "file_count": len(files),
+            "total_size_bytes": sum(row["size_bytes"] for row in files),
+            "claims": {
+                "research_only": True,
+                "clinical_validation_completed": False,
+                "clinical_efficacy_claimed": False,
+                "quantum_advantage_claimed": False,
+            },
+        }
+        payload = json.dumps(
+            manifest, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False
+        ).encode("utf-8") + b"\n"
+        _write_new(manifest_path, payload, dir_fd=root_fd)
+        if root_fd is not None:
+            _assert_package_root_path(package_root, root_fd)
+        return manifest
 
 
-def _verify_manifest_data(package_root: Path, manifest: dict[str, Any]) -> dict[str, Any]:
+def _verify_manifest_data(
+    package_root: Path, manifest: dict[str, Any], root_fd: int | None = None
+) -> dict[str, Any]:
     """Verify package bytes against one already-read manifest object."""
     _validate_manifest_shape(manifest)
     rows = manifest.get("files")
@@ -493,7 +707,7 @@ def _verify_manifest_data(package_root: Path, manifest: dict[str, Any]) -> dict[
     ):
         raise DistributionError("manifest total size does not match its inventory")
 
-    actual_rows = _inventory(package_root)
+    actual_rows = _inventory(package_root, root_fd)
     actual = {row["path"]: row for row in actual_rows}
     if set(actual) != set(expected):
         raise DistributionError("package inventory differs from the manifest")
@@ -511,9 +725,9 @@ def _verify_manifest_data(package_root: Path, manifest: dict[str, Any]) -> dict[
 
 def verify_manifest(root: Path) -> dict[str, Any]:
     """Verify every package file against its unsigned inventory manifest."""
-    package_root = _safe_root(root)
-    manifest = _load_json_file(package_root / MANIFEST_NAME)
-    return _verify_manifest_data(package_root, manifest)
+    with _package_root(root) as (package_root, root_fd):
+        manifest = _load_json_file(package_root / MANIFEST_NAME, dir_fd=root_fd)
+        return _verify_manifest_data(package_root, manifest, root_fd)
 
 
 def _read_key(path: Path, *, private: bool) -> bytes:
@@ -631,29 +845,33 @@ def _public_fingerprint(key: Ed25519PublicKey) -> str:
 
 def sign_manifest(root: Path, private_key_path: Path) -> dict[str, str]:
     """Sign a verified manifest; never generate, store or export a private key."""
-    package_root = _safe_root(root)
-    private_key = _load_private_key(Path(private_key_path), package_root)
-    manifest = _load_json_file(package_root / MANIFEST_NAME)
-    _verify_manifest_data(package_root, manifest)
-    message = _canonical_json(manifest)
-    public_fingerprint = _public_fingerprint(private_key.public_key())
-    envelope = {
-        "schema": SIGNATURE_SCHEMA,
-        "algorithm": "Ed25519",
-        "manifest_sha256": hashlib.sha256(message).hexdigest(),
-        "public_key_sha256": public_fingerprint,
-        "signature_base64": base64.b64encode(private_key.sign(message)).decode("ascii"),
-    }
-    payload = json.dumps(
-        envelope, sort_keys=True, indent=2, ensure_ascii=True, allow_nan=False
-    ).encode("ascii") + b"\n"
-    _write_new(package_root / SIGNATURE_NAME, payload)
-    return {
-        "status": "signed",
-        "algorithm": "Ed25519",
-        "public_key_sha256": public_fingerprint,
-        "manifest_sha256": envelope["manifest_sha256"],
-    }
+    with _package_root(root) as (package_root, root_fd):
+        private_key = _load_private_key(Path(private_key_path), package_root)
+        manifest = _load_json_file(package_root / MANIFEST_NAME, dir_fd=root_fd)
+        _verify_manifest_data(package_root, manifest, root_fd)
+        if root_fd is not None:
+            _assert_package_root_path(package_root, root_fd)
+        message = _canonical_json(manifest)
+        public_fingerprint = _public_fingerprint(private_key.public_key())
+        envelope = {
+            "schema": SIGNATURE_SCHEMA,
+            "algorithm": "Ed25519",
+            "manifest_sha256": hashlib.sha256(message).hexdigest(),
+            "public_key_sha256": public_fingerprint,
+            "signature_base64": base64.b64encode(private_key.sign(message)).decode("ascii"),
+        }
+        payload = json.dumps(
+            envelope, sort_keys=True, indent=2, ensure_ascii=True, allow_nan=False
+        ).encode("ascii") + b"\n"
+        _write_new(package_root / SIGNATURE_NAME, payload, dir_fd=root_fd)
+        if root_fd is not None:
+            _assert_package_root_path(package_root, root_fd)
+        return {
+            "status": "signed",
+            "algorithm": "Ed25519",
+            "public_key_sha256": public_fingerprint,
+            "manifest_sha256": envelope["manifest_sha256"],
+        }
 
 
 def verify_distribution(
@@ -662,56 +880,58 @@ def verify_distribution(
     expected_public_key_sha256: str,
 ) -> dict[str, Any]:
     """Verify package inventory and signature against an out-of-band key pin."""
-    package_root = _safe_root(root)
-    manifest = _load_json_file(package_root / MANIFEST_NAME)
-    inventory = _verify_manifest_data(package_root, manifest)
-    if not isinstance(expected_public_key_sha256, str) or not _SHA256.fullmatch(
-        expected_public_key_sha256.casefold()
-    ):
-        raise DistributionError("a 64-character trusted public-key SHA-256 fingerprint is required")
-    public_key = _load_public_key(Path(public_key_path))
-    fingerprint = _public_fingerprint(public_key)
-    if not hmac.compare_digest(fingerprint, expected_public_key_sha256.casefold()):
-        raise DistributionError("trusted public-key fingerprint mismatch")
-    envelope = _load_json_file(package_root / SIGNATURE_NAME, maximum=MAX_KEY_BYTES)
-    if set(envelope) != {
-        "schema", "algorithm", "manifest_sha256", "public_key_sha256", "signature_base64",
-    }:
-        raise DistributionError("signature envelope contains missing or unrecognized fields")
-    if envelope.get("schema") != SIGNATURE_SCHEMA or envelope.get("algorithm") != "Ed25519":
-        raise DistributionError("unsupported distribution signature envelope")
-    message = _canonical_json(manifest)
-    manifest_digest = hashlib.sha256(message).hexdigest()
-    if not isinstance(envelope.get("manifest_sha256"), str) or not hmac.compare_digest(
-        envelope["manifest_sha256"], manifest_digest
-    ):
-        raise DistributionError("signature manifest digest mismatch")
-    if not isinstance(envelope.get("public_key_sha256"), str) or not hmac.compare_digest(
-        envelope["public_key_sha256"], fingerprint
-    ):
-        raise DistributionError("signature public-key fingerprint mismatch")
-    encoded = envelope.get("signature_base64")
-    if not isinstance(encoded, str):
-        raise DistributionError("signature value is missing")
-    try:
-        signature = base64.b64decode(encoded, validate=True)
-    except (ValueError, TypeError):
-        raise DistributionError("signature value is not valid base64") from None
-    if len(signature) != 64:
-        raise DistributionError("Ed25519 signature must contain exactly 64 bytes")
-    try:
-        public_key.verify(signature, message)
-    except InvalidSignature:
-        raise DistributionError("Ed25519 signature verification failed") from None
-    return {
-        "status": "signature_verified",
-        "algorithm": "Ed25519",
-        "public_key_sha256": fingerprint,
-        "file_count": inventory["file_count"],
-        "total_size_bytes": inventory["total_size_bytes"],
-        "research_only": True,
-        "clinical_validation_completed": False,
-    }
+    with _package_root(root) as (package_root, root_fd):
+        manifest = _load_json_file(package_root / MANIFEST_NAME, dir_fd=root_fd)
+        inventory = _verify_manifest_data(package_root, manifest, root_fd)
+        if not isinstance(expected_public_key_sha256, str) or not _SHA256.fullmatch(
+            expected_public_key_sha256.casefold()
+        ):
+            raise DistributionError("a 64-character trusted public-key SHA-256 fingerprint is required")
+        public_key = _load_public_key(Path(public_key_path))
+        fingerprint = _public_fingerprint(public_key)
+        if not hmac.compare_digest(fingerprint, expected_public_key_sha256.casefold()):
+            raise DistributionError("trusted public-key fingerprint mismatch")
+        envelope = _load_json_file(
+            package_root / SIGNATURE_NAME, maximum=MAX_KEY_BYTES, dir_fd=root_fd
+        )
+        if set(envelope) != {
+            "schema", "algorithm", "manifest_sha256", "public_key_sha256", "signature_base64",
+        }:
+            raise DistributionError("signature envelope contains missing or unrecognized fields")
+        if envelope.get("schema") != SIGNATURE_SCHEMA or envelope.get("algorithm") != "Ed25519":
+            raise DistributionError("unsupported distribution signature envelope")
+        message = _canonical_json(manifest)
+        manifest_digest = hashlib.sha256(message).hexdigest()
+        if not isinstance(envelope.get("manifest_sha256"), str) or not hmac.compare_digest(
+            envelope["manifest_sha256"], manifest_digest
+        ):
+            raise DistributionError("signature manifest digest mismatch")
+        if not isinstance(envelope.get("public_key_sha256"), str) or not hmac.compare_digest(
+            envelope["public_key_sha256"], fingerprint
+        ):
+            raise DistributionError("signature public-key fingerprint mismatch")
+        encoded = envelope.get("signature_base64")
+        if not isinstance(encoded, str):
+            raise DistributionError("signature value is missing")
+        try:
+            signature = base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError):
+            raise DistributionError("signature value is not valid base64") from None
+        if len(signature) != 64:
+            raise DistributionError("Ed25519 signature must contain exactly 64 bytes")
+        try:
+            public_key.verify(signature, message)
+        except InvalidSignature:
+            raise DistributionError("Ed25519 signature verification failed") from None
+        return {
+            "status": "signature_verified",
+            "algorithm": "Ed25519",
+            "public_key_sha256": fingerprint,
+            "file_count": inventory["file_count"],
+            "total_size_bytes": inventory["total_size_bytes"],
+            "research_only": True,
+            "clinical_validation_completed": False,
+        }
 
 
 def main(argv: list[str] | None = None) -> int:
