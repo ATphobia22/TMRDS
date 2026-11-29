@@ -632,9 +632,9 @@ def _public_fingerprint(key: Ed25519PublicKey) -> str:
 def sign_manifest(root: Path, private_key_path: Path) -> dict[str, str]:
     """Sign a verified manifest; never generate, store or export a private key."""
     package_root = _safe_root(root)
+    private_key = _load_private_key(Path(private_key_path), package_root)
     manifest = _load_json_file(package_root / MANIFEST_NAME)
     _verify_manifest_data(package_root, manifest)
-    private_key = _load_private_key(Path(private_key_path), package_root)
     message = _canonical_json(manifest)
     public_fingerprint = _public_fingerprint(private_key.public_key())
     envelope = {
