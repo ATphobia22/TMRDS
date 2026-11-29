@@ -113,7 +113,7 @@ class EvidenceLedger:
         """Parse and verify exact JSONL bytes using the canonical v1/v2 rules."""
         if not isinstance(raw, bytes):
             raise LedgerIntegrityError("ledger snapshot must be bytes")
-        if raw and not raw.endswith(b"\\n"):
+        if raw and not raw.endswith(b"\n"):
             raise LedgerIntegrityError("ledger has an incomplete final line")
         try:
             text = raw.decode("utf-8")
