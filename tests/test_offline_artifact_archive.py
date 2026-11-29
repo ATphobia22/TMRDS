@@ -315,7 +315,7 @@ def test_rejects_underreported_central_directory_count_before_zip_parser(
             bundle.writestr(f"files/{index:04d}.txt", b"x")
 
     raw = bytearray(archive.read_bytes())
-    eocd = raw.rfind(b"PK\\x05\\x06")
+    eocd = raw.rfind(b"PK\x05\x06")
     assert eocd >= 0
     raw[eocd + 8 : eocd + 12] = struct.pack("<HH", 1, 1)
     archive.write_bytes(raw)
@@ -347,7 +347,7 @@ def test_underreported_eocd_count_cannot_bypass_pre_parser_entry_limit(
             bundle.writestr(f"files/{index:04d}.txt", b"x")
 
     raw = bytearray(archive.read_bytes())
-    eocd = raw.rfind(b"PK\\x05\\x06")
+    eocd = raw.rfind(b"PK\x05\x06")
     assert eocd >= 0
     raw[eocd + 8 : eocd + 12] = struct.pack("<HH", 1, 1)
     archive.write_bytes(raw)
