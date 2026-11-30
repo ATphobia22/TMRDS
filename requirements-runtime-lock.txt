@@ -16,7 +16,7 @@ httptools==0.9.0
 httpx==0.28.1
 idna==3.20
 neo4j==6.4.1
-numpy==2.4.6
+numpy==2.5.5
 opentelemetry-api==1.45.2
 pycparser==3.12
 pydantic==2.14.4
