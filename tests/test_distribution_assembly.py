@@ -42,6 +42,10 @@ def test_assembler_copies_only_allowlisted_content_in_sorted_order(tmp_path: Pat
     assert (output / "engines/offline_workstation_adapters.py").read_text() == "synthetic-package-fixture\n"
     assert (output / "wheelhouse/fixture-1.0-py3-none-any.whl").read_bytes() == b"synthetic-wheel"
     assert (output / "scripts/generate_offline_sbom.py").is_file()
+    assert (output / "engines/evidence_ledger.py").is_file()
+    assert (output / "engines/evidence_ledger_backup.py").is_file()
+    assert (output / "scripts/evidence_ledger_recovery.py").is_file()
+    assert (output / "EVIDENCE-LEDGER-FORMAT.md").is_file()
     assert not (output / "unlisted-secret.txt").exists()
 
 
