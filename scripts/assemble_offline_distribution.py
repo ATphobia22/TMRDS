@@ -18,11 +18,15 @@ import sys
 
 FILE_MAP: tuple[tuple[str, str], ...] = (
     ("engines/__init__.py", "engines/__init__.py"),
+    ("engines/evidence_ledger.py", "engines/evidence_ledger.py"),
+    ("engines/evidence_ledger_backup.py", "engines/evidence_ledger_backup.py"),
     ("engines/offline_workstation_adapters.py", "engines/offline_workstation_adapters.py"),
     ("engines/cube_grover_research.py", "engines/cube_grover_research.py"),
     ("engines/qrce_research_formats.py", "engines/qrce_research_formats.py"),
     ("engines/offline_specialist_swarm.py", "engines/offline_specialist_swarm.py"),
     ("scripts/qrce_offline_workstation.py", "scripts/qrce_offline_workstation.py"),
+    ("scripts/evidence_ledger_recovery.py", "scripts/evidence_ledger_recovery.py"),
+    ("docs/EVIDENCE_LEDGER_FORMAT.md", "EVIDENCE-LEDGER-FORMAT.md"),
     ("scripts/qrce_wheelhouse.py", "scripts/qrce_wheelhouse.py"),
     ("scripts/distribution_signing.py", "scripts/distribution_signing.py"),
     ("scripts/verify_offline_install.py", "scripts/verify_offline_install.py"),
